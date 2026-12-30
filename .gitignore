@@ -1,0 +1,18 @@
+.venv*/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+*.egg-info/
+build/
+dist/
+
+# Models, videos, stored pictures, and results of your own runs. The scripts in the repository make them again.
+/models/
+/data/
+/out/
+/memory/
+/second_model/
+*.npz
+*.mp4
+*.log

@@ -1,0 +1,15 @@
+{
+  "note": "Observation fixtures of the record contract. Each value source has one case at its limit and one case above it.",
+  "cases": [
+    {"name": "readout_frame at the limit", "value_source": "readout_frame", "period_ms": 200, "t_slot": 10000, "t_evidence": 9800, "stable_value": true, "raw_value": true, "raw_p": 0.9, "state": "known", "reason": null},
+    {"name": "readout_frame above the limit", "value_source": "readout_frame", "period_ms": 200, "t_slot": 10000, "t_evidence": 9799, "stable_value": true, "raw_value": true, "raw_p": 0.9, "state": "unknown", "reason": "stale_evidence"},
+    {"name": "tracker at the limit", "value_source": "tracker", "period_ms": 200, "t_slot": 10000, "t_evidence": 9800, "stable_value": 3, "raw_value": 3, "raw_p": null, "state": "known", "reason": null},
+    {"name": "tracker above the limit", "value_source": "tracker", "period_ms": 200, "t_slot": 10000, "t_evidence": 9799, "stable_value": 3, "raw_value": 3, "raw_p": null, "state": "unknown", "reason": "stale_evidence"},
+    {"name": "detector at the limit", "value_source": "detector", "period_ms": 1000, "t_slot": 10000, "t_evidence": 7000, "stable_value": 7, "raw_value": 7, "raw_p": null, "state": "known", "reason": null},
+    {"name": "detector above the limit", "value_source": "detector", "period_ms": 1000, "t_slot": 10000, "t_evidence": 6999, "stable_value": 7, "raw_value": 7, "raw_p": null, "state": "unknown", "reason": "stale_evidence"},
+    {"name": "readout_window at the limit", "value_source": "readout_window", "period_ms": 900, "t_slot": 10000, "t_evidence": 8200, "stable_value": false, "raw_value": false, "raw_p": 0.8, "state": "known", "reason": null},
+    {"name": "readout_window above the limit", "value_source": "readout_window", "period_ms": 900, "t_slot": 10000, "t_evidence": 8199, "stable_value": false, "raw_value": false, "raw_p": 0.8, "state": "unknown", "reason": "stale_evidence"},
+    {"name": "no inference frame yet", "value_source": "readout_frame", "period_ms": 200, "t_slot": 10000, "t_evidence": null, "stable_value": null, "raw_value": null, "raw_p": null, "state": "unknown", "reason": "no_frame"},
+    {"name": "fresh frame and no stable answer", "value_source": "readout_frame", "period_ms": 200, "t_slot": 10000, "t_evidence": 9900, "stable_value": null, "raw_value": true, "raw_p": 0.7, "state": "unknown", "reason": "no_stable_answer"}
+  ]
+}

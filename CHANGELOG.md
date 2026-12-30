@@ -1,0 +1,27 @@
+# Changes
+
+The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The versions follow [Semantic Versioning](https://semver.org).
+
+## [Unreleased]
+
+### Added
+
+- The command `vq`: `models`, `watch`, `ask`, and `history`.
+- The package `vqengine`, with the engine, and the package `vqcore`, with the rules and the stores.
+- `benchmarks` for speed, and `evals` for accuracy. The [wiki](../../wiki) has the results.
+- Video of any size. Before, the engine needed 1920 by 1080.
+- License, rules for contributors, and automatic tests.
+
+### Corrected
+
+- A video that the CPU decodes had a delay of one frame for each core. It has no such delay now.
+- `vq ask` needs the package `protobuf`, and the installation did not include it.
+- After a crash, an answer that stayed the same for hours keeps its time. Before, its time could become zero.
+- The answers become unknown when a camera stops to send frames, and a decoder that fails gives an error. Before, both looked like the end of the video.
+- A search does not join two events across a picture with the answer "no", and a backfill does not join two events across a time that the user deleted.
+- A picture without content, for example from a covered camera, has no answer to any question. Before, this was true for yes/no questions only, and not for `vq ask`.
+- The end of `vq watch` shows the number of lost pictures, also after Ctrl-C.
+- A stop of the process that writes the pictures gives an error at the next picture.
+- A normal stop (SIGTERM) ends `vq watch` also when a shell script started it in the background, and it does not lose the last pictures.
+- A stop of `vq watch` waits for the end of the current frame. Before, Ctrl-C could lose the picture of the last answer, and a second Ctrl-C could leave an answer without an end.
+- An address with `https://` uses an encrypted connection. Before, `https://` was ignored.

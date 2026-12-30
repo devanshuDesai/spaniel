@@ -1,0 +1,8 @@
+Spaniel
+Copyright 2026 The Spaniel contributors
+
+This repository has no model weights, no pictures, and no videos. `vq models` downloads the models from their own repositories.
+src/vqengine/models.lock.json has the revision and the license of each of these models. docs/licenses.md explains the licenses.
+
+src/vqengine/low_bit_ranges has numbers that were measured on videos of the MEVA data set by Kitware Inc. and IARPA
+(https://mevadata.org), CC BY 4.0. We cut the videos and joined them. benchmarks/get_test_video.sh has the steps.

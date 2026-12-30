@@ -1,0 +1,73 @@
+"""60 more questions for the test of the search in a history of 24 hours, for things that the author did not expect in it. Written on 2026-12-27 before a model answered them.
+
+They test one change of the rule for the second model. An event of the first model has a first and a last picture, and the second model gives a probability for each one:
+  - `max`: the event stays if the higher one is at least 0.6 (the rule up to now).
+  - `mean`: the event stays if the mean of the two is at least 0.6 (the new rule).
+The new rule was selected on the results of `evals.search.questions` and `evals.search.questions_new`, so only these new questions can test it. Fixed before the run:
+  - The author looks at the pictures of each event that stays with `max`. A thing that really occurs is not a control, and its question leaves the count for both rules.
+  - The new rule replaces the old one if it has fewer wrong "yes" and does not remove the last true event of a question.
+"""
+SOURCES = []
+TRUE = []
+FALSE = [
+    ("a horse with a rider", "Does a person ride a horse?"),
+    ("a sheep", "Is there a sheep?"),
+    ("a goat", "Is there a goat?"),
+    ("a snake", "Is there a snake?"),
+    ("a monkey", "Is there a monkey?"),
+    ("a parrot", "Is there a parrot?"),
+    ("a giraffe", "Is there a giraffe?"),
+    ("a frog", "Is there a frog?"),
+    ("a person on a skateboard", "Does a person ride a skateboard?"),
+    ("a person on roller skates", "Does a person wear roller skates?"),
+    ("a person on a motor scooter", "Does a person ride a motor scooter?"),
+    ("a tractor", "Is there a tractor?"),
+    ("an excavator", "Is there an excavator?"),
+    ("a concrete mixer truck", "Is there a concrete mixer truck?"),
+    ("a tow truck", "Is there a tow truck?"),
+    ("an ambulance with lights", "Is there an ambulance?"),
+    ("a red double-decker bus", "Is there a red double-decker bus?"),
+    ("a green car", "Is there a bright green car?"),
+    ("an orange car", "Is there an orange car?"),
+    ("a yellow taxi", "Is there a yellow taxi?"),
+    ("a convertible car with an open roof", "Is there a car with an open roof?"),
+    ("a limousine", "Is there a limousine?"),
+    ("a car crash", "Did two cars crash into each other?"),
+    ("a car with an open hood", "Is there a car with an open hood?"),
+    ("a tent", "Is there a tent?"),
+    ("a windmill", "Is there a windmill?"),
+    ("a fountain", "Is there a water fountain on a square?"),
+    ("a statue", "Is there a statue?"),
+    ("a christmas tree", "Is there a Christmas tree?"),
+    ("a pumpkin", "Is there a pumpkin?"),
+    ("a rainbow", "Is there a rainbow?"),
+    ("fireworks", "Are there fireworks?"),
+    ("a piano", "Is there a piano?"),
+    ("a violin player", "Does a person play a violin?"),
+    ("drums", "Does a person play drums?"),
+    ("a microphone", "Does a person sing into a microphone?"),
+    ("a person who dances", "Does a person dance?"),
+    ("a person who swims", "Does a person swim?"),
+    ("a person who skis", "Does a person ski?"),
+    ("a person who climbs a wall", "Does a person climb a rock wall?"),
+    ("persons who fight", "Do two persons fight?"),
+    ("a person who lies on the ground", "Does a person lie on the ground outside?"),
+    ("a person who paints a picture", "Does a person paint a picture?"),
+    ("a person who irons clothes", "Does a person iron clothes?"),
+    ("a person who cuts hair", "Does a person cut the hair of another person?"),
+    ("a person who brushes teeth", "Does a person brush the teeth?"),
+    ("a person who eats pizza", "Does a person eat pizza?"),
+    ("a person who opens a gift", "Does a person open a gift?"),
+    ("a person in a clown costume", "Is there a person in a clown costume?"),
+    ("a person with a cowboy hat", "Does a person wear a cowboy hat?"),
+    ("a person with a gas mask", "Does a person wear a gas mask?"),
+    ("a police officer in uniform", "Is there a police officer in uniform?"),
+    ("a person with a yellow raincoat", "Does a person wear a yellow raincoat?"),
+    ("a person with a red umbrella", "Does a person hold a red umbrella?"),
+    ("a person with balloons", "Does a person hold balloons?"),
+    ("a person with a surfboard next to a bus", "Does a person carry a surfboard next to a bus?"),
+    ("a person with a white coat next to a car", "Does a person in a white doctor's coat stand next to a car?"),
+    ("a person who pushes a shopping cart", "Does a person push a shopping cart?"),
+    ("a cat on a table", "Does a cat sit on a table?"),
+    ("a shop sign that says PIZZA", "Does a sign say PIZZA?"),
+]

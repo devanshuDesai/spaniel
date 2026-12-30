@@ -1,0 +1,14 @@
+name: Defect
+description: Something does not work as the documents say
+labels: [bug]
+body:
+  - type: textarea
+    attributes: {label: What happened, description: "The command, the output, and what you expected. Remove passwords and private pictures."}
+    validations: {required: true}
+  - type: textarea
+    attributes:
+      label: Your computer
+      description: "GPU and its memory, driver, Python, and PyTorch. `nvidia-smi` and `pip list` show them."
+    validations: {required: true}
+  - type: input
+    attributes: {label: Commit, description: "The output of `git rev-parse HEAD`"}

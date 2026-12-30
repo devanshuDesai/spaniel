@@ -1,0 +1,10 @@
+name: Result on your GPU
+description: A measurement on a GPU that has no result yet. A card with 16 GB is the most useful one
+labels: [measurement]
+body:
+  - type: textarea
+    attributes: {label: GPU and driver}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: Command and result, description: "The command, and the JSON file that it wrote"}
+    validations: {required: true}

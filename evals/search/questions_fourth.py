@@ -1,0 +1,98 @@
+"""The fourth set for the search in a history of 24 hours: 20 questions about things that the author saw in its pictures, and 60 about things that the author did not expect. Written on 2026-12-28 before a model answered them.
+
+`SEEN` has no times: an answer is right if the author sees the thing in the pictures of one event of the answer. `evals.search.check_search` gets all 80 as `FALSE`.
+
+The test, written before the run. The 4B model searches. Then OneJev confirms the events in two forms:
+  A, the form of the engine: a picture of 512 x 288, and 0.6 or more for the mean of the first and the last picture.
+  B, the candidate: a picture of 896 x 512, and 0.6 or more for one of the two pictures.
+B was selected with the answers of the third set, so only new questions can test it. The author judges all events of the 60 questions before the author reads an answer of OneJev.
+B replaces A if (1) B has fewer wrong "yes" on the 60 than A, or the same number, and (2) no question of `SEEN` loses its last right event.
+The limit (10%) is reached only if the wrong "yes" is 10% or less in both counts: without the questions whose pictures are not clear, and with them as wrong.
+A thing that really occurs does not count. This is the last set for this choice: if B fails, A stays.
+"""
+SOURCES = []
+TRUE = []
+SEEN = [
+    ("a person with a white knitted hat", "Does a person wear a white knitted hat?"),
+    ("a person with a race number on the chest", "Does a person have a number on the chest?"),
+    ("a person with a handbag", "Does a person carry a handbag?"),
+    ("a person who reads a book next to a fire", "Does a person read a book next to a fire?"),
+    ("a person with an orange bag", "Does a person carry an orange bag?"),
+    ("a pink trash can next to stairs", "Is there a pink trash can?"),
+    ("a large metal waste container", "Is there a large metal waste container?"),
+    ("a painting of two blue eyes on a wall", "Is there a painting of two eyes on a wall?"),
+    ("black benches in a waiting room", "Are there black benches in a waiting room?"),
+    ("a pink bench in a waiting room", "Is there a pink bench?"),
+    ("players with orange shirts in a sports hall", "Do players wear orange shirts?"),
+    ("a person with a black backpack", "Does a person wear a black backpack?"),
+    ("a white van", "Is there a white van?"),
+    ("a green trash can in a tunnel", "Is there a green trash can?"),
+    ("a row of lockers in a hallway", "Is there a row of lockers?"),
+    ("metal coffee pots on a counter", "Are there metal coffee pots on a counter?"),
+    ("a bottle with an orange drink", "Is there a bottle with an orange drink?"),
+    ("a person with a red backpack", "Does a person wear a red backpack?"),
+    ("a group of persons walks around bushes", "Does a group of persons walk around a circle of bushes?"),
+    ("a person with a dark jacket with yellow stripes", "Does a person wear a dark jacket with bright yellow stripes?"),
+]
+FALSE = SEEN + [
+    ("a bear", "Is there a bear?"),
+    ("a tiger", "Is there a tiger?"),
+    ("a zebra", "Is there a zebra?"),
+    ("a rabbit", "Is there a rabbit?"),
+    ("a turtle", "Is there a turtle?"),
+    ("an owl", "Is there an owl?"),
+    ("a chicken", "Is there a chicken?"),
+    ("a donkey", "Is there a donkey?"),
+    ("a crocodile", "Is there a crocodile?"),
+    ("a swan", "Is there a swan?"),
+    ("a butterfly", "Is there a butterfly?"),
+    ("a cruise ship", "Is there a cruise ship?"),
+    ("a parachute", "Is there a person with a parachute?"),
+    ("a cable car", "Is there a cable car over a valley?"),
+    ("a race car", "Is there a race car?"),
+    ("a snow plow", "Is there a snow plow?"),
+    ("a car on a trailer", "Is there a car on a trailer?"),
+    ("a motor home", "Is there a motor home?"),
+    ("a rickshaw", "Is there a rickshaw?"),
+    ("a car with a broken window", "Does a car have a broken window?"),
+    ("a car with skis on the roof", "Is there a car with skis on its roof?"),
+    ("a gold car", "Is there a gold car?"),
+    ("a car with a bicycle on it", "Is there a bicycle on the roof of a car?"),
+    ("a fallen tree on a road", "Is there a fallen tree on a road?"),
+    ("a lighthouse", "Is there a lighthouse?"),
+    ("a waterfall", "Is there a waterfall?"),
+    ("a pyramid", "Is there a pyramid?"),
+    ("an igloo", "Is there an igloo?"),
+    ("a Ferris wheel", "Is there a Ferris wheel?"),
+    ("a playground slide", "Is there a playground slide?"),
+    ("a vineyard", "Is there a vineyard?"),
+    ("a waterslide", "Is there a water slide?"),
+    ("a chess board", "Is there a chess board?"),
+    ("a telescope", "Is there a telescope?"),
+    ("a sewing machine", "Is there a sewing machine?"),
+    ("a washing machine", "Is there a washing machine?"),
+    ("a bathtub", "Is there a bathtub?"),
+    ("a bed", "Is there a bed?"),
+    ("a chandelier", "Is there a chandelier?"),
+    ("a red carpet", "Is there a red carpet on stairs?"),
+    ("a skeleton", "Is there a skeleton?"),
+    ("a mannequin", "Is there a mannequin?"),
+    ("a person with a top hat", "Does a person wear a black top hat?"),
+    ("a person with a pink hat", "Does a person wear a pink cowboy hat?"),
+    ("a person with a bandage on the head", "Does a person have a bandage on the head?"),
+    ("a person on crutches", "Does a person walk with crutches?"),
+    ("a person with a baby", "Does a person carry a baby?"),
+    ("a person who pushes a stroller", "Does a person push a stroller?"),
+    ("a person who plays volleyball", "Do persons play volleyball?"),
+    ("a person who plays baseball", "Does a person swing a baseball bat?"),
+    ("a person who plays table tennis", "Do persons play table tennis?"),
+    ("a person who jumps with a rope", "Does a person jump with a rope?"),
+    ("a person who lifts weights", "Does a person lift weights?"),
+    ("a person who shoots with a bow", "Does a person shoot with a bow?"),
+    ("a person with a fishing rod", "Does a person hold a fishing rod?"),
+    ("a person who digs a hole", "Does a person dig a hole with a shovel?"),
+    ("a person who saws wood", "Does a person saw wood?"),
+    ("a person who eats a banana", "Does a person eat a banana?"),
+    ("a person who blows out candles", "Does a person blow out candles?"),
+    ("a sign that says SALE", "Does a sign say SALE?"),
+]
