@@ -90,6 +90,7 @@ The [wiki](../../wiki) has all results with their conditions, also the experimen
 - **A card with 16 GB:** by estimate, only the experimental 4-bit mode is fast enough for the frames, and the time for questions about the past is short.
 - **`vq watch` does less than the engine can do.** Tracks, windows of several frames, short texts, and questions about the past inside the live run work only in the benchmarks today.
 - **`vq ask` uses a second model only with `--second-url`.** The results above used one. Without it, there are more wrong events.
+- **`vq ask` can show one long event as several short ones.** A search looks at 64 pictures at most. A thing that stays for a long time, for example a parked bus, can use all of them.
 - **Small, dark, or distant things** are often missed. Counts of distant persons are weak.
 - **`vq watch` stops when a camera disconnects.** It does not connect again by itself.
 - **One stream for each process.** Nobody tested two streams on one GPU.
