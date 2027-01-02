@@ -16,6 +16,139 @@ from spaniel.server import create_app
 from vqengine.session import Runtime
 
 
+async def check_recovery(page, port):
+    """Hold or discard real loopback replies at the browser boundary."""
+    run, apply, prompt = (page.locator(sel) for sel in ("#run", "#apply", "#prompt"))
+    ready, release = asyncio.Event(), asyncio.Event()
+    failures, frames = [], []
+
+    async def intercept(route):
+        method, url = route.request.method, route.request.url
+        op = "frame" if "/frames?" in url else "edit" if method == "PUT" else "open" if url.endswith("/streams") else ""
+        if method == "OPTIONS" or not op:
+            return await route.continue_()
+        mode = failures.pop(0)[1] if failures and failures[0][0] == op else "ok"
+        if mode == "conflict":
+            # A different sample has already occupied this sequence number.
+            alternate = re.sub(r"time_ms=(\d+)", lambda m: f"time_ms={int(m[1])+1}", url)
+            assert (await route.fetch(url=alternate)).ok
+        response = None if mode == "fail" else await route.fetch()
+        if mode == "conflict":
+            assert response.status == 409 and (await response.json())["error"]["code"] == "sequence_conflict"
+        if mode in ("hold", "fail"):
+            ready.set()
+            await asyncio.wait_for(release.wait(), 8)
+        if mode in ("fail", "drop"):
+            return await route.abort()
+        if op == "frame" and response.ok:
+            frames.append(await response.json())
+        await route.fulfill(response=response)
+
+    async def block(op, mode="hold"):
+        ready.clear()
+        release.clear()
+        failures.append((op, mode))
+        await run.click()
+        await asyncio.wait_for(ready.wait(), 8)
+
+    async def change(text):
+        await prompt.fill(text)
+        await apply.click()
+
+    async def paused():
+        await expect(page.locator("#reset")).to_be_enabled()
+        await expect(run).to_have_text("Resume")
+
+    async def one_frame(text):
+        await block("frame")
+        await run.click()
+        release.set()
+        await paused()
+        assert frames[-1]["answers"]["live"]["question"] == text
+
+    pattern = f"http://127.0.0.1:{port}/**"
+    await page.route(pattern, intercept)
+    try:
+        await page.locator("#kind").select_option("count")
+        # A failed open invalidates only edits from that attempt.
+        await block("open", "fail")
+        await change("Stale connection edit?")
+        release.set()
+        await expect(run).to_have_text("Run")
+        await expect(run).to_be_enabled()
+        await prompt.fill("New connection?")
+        await one_frame("New connection?")
+        await page.locator("#reset").click()
+        await block("open")
+        await change("Edit during connect?")
+        release.set()
+        await expect(page.locator("#version")).to_have_text("v2")
+        await run.click()
+        await paused()
+        assert frames[-1]["answers"]["live"]["question"] == "Edit during connect?"
+
+        await block("frame")
+        await run.click()
+        await change("Edit while pausing?")
+        release.set()
+        await paused()
+        await expect(page.locator("#version")).to_have_text("v3")
+        await change("Latest edit?")
+        await expect(page.locator("#version")).to_have_text("v4")
+        await one_frame("Latest edit?")
+
+        # The initial request and both exact retries reach the service.
+        before = frames[-1]
+        failures.extend([("frame", "drop")] * 3)
+        await run.click()
+        await paused()
+        await expect(page.locator("#message")).to_contain_text("reply")
+        await change("After a missing frame?")
+        await expect(page.locator("#version")).to_have_text("v5")
+        await one_frame("After a missing frame?")
+        assert frames[-1]["seq"] == before["seq"] + 2
+        assert frames[-1]["time_ms"] == before["time_ms"] + 400
+
+        failures.append(("edit", "drop"))
+        await change("Did the edit arrive?")
+        await paused()
+        await expect(page.locator("#version")).to_have_text("v6")
+        await expect(apply).to_be_disabled()
+        await one_frame("Did the edit arrive?")
+
+        before = frames[-1]
+        failures.append(("frame", "conflict"))
+        await run.click()
+        await paused()
+        await one_frame("Did the edit arrive?")
+        assert frames[-1]["seq"] == before["seq"] + 2
+        assert frames[-1]["time_ms"] == before["time_ms"] + 400
+
+        # Revert while a paused, direct edit is still being processed.
+        ready.clear()
+        release.clear()
+        failures.append(("edit", "hold"))
+        await change("Revert this edit?")
+        await asyncio.wait_for(ready.wait(), 8)
+        await change("Did the edit arrive?")
+        release.set()
+        await paused()
+        await expect(page.locator("#version")).to_have_text("v8")
+        await one_frame("Did the edit arrive?")
+        assert not failures
+        async with page.expect_download() as download:
+            await page.locator("#download").click()
+        packets = [json.loads(line) for line in (await (await download.value).path()).read_text().splitlines()]
+        recorded = [packet for packet in packets if packet["kind"] == "frame"]
+        assert recorded[0]["answers"]["live"]["question"] == "Edit during connect?"
+        assert recorded[-1]["answers"]["live"]["question"] == "Did the edit arrive?"
+        assert all(a["time_ms"] < b["time_ms"] for a, b in zip(recorded, recorded[1:]))
+        await page.locator("#reset").click()
+    finally:
+        release.set()
+        await page.unroute(pattern, intercept)
+
+
 async def verify(browser, origin, port, engine):
     page = await browser.new_page(viewport={"width": 1320, "height": 880})
     page.set_default_timeout(8000)
@@ -80,6 +213,7 @@ async def verify(browser, origin, port, engine):
     await page.locator("#cancel").click()
     await expect(page.locator("#run")).to_have_text("Run")
     await expect(page.locator("#download")).to_be_enabled()
+    await check_recovery(page, port)
     await page.locator("#seek").fill("12.6")
     await page.locator("#kind").select_option("order")
     await expect(page.locator("#hint")).to_be_visible()
@@ -91,6 +225,10 @@ async def verify(browser, origin, port, engine):
     await page.locator("#kind").select_option("count")
     await page.locator("[data-clip=parking]").click()
     await expect(page.locator("#clock")).to_contain_text("0:07")
+    await expect(page.locator("#prompt")).to_have_value("How many cars are visible?")
+    await page.locator("#kind").select_option("choice")
+    await expect(page.locator("#prompt")).to_have_value("Where is the red car?")
+    await expect(page.locator("#choices")).to_have_value("left, center, right, not visible")
     await page.locator("[data-clip=conveyor]").click()
     await expect(page.locator("#clock")).to_contain_text("0:12")
     await page.set_viewport_size({"width": 390, "height": 844})

@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { Spaniel, SpanielError } from "@spaniel/client";
 import { Spaniel as NodeClient } from "@spaniel/client/node";
@@ -102,58 +103,142 @@ test("Node reads a still and a real video with FFmpeg", async () => {
   assert.equal((await client.health()).streams, 0);
 });
 
-for (const transport of ["http", "websocket"]) {
-  test(transport + " replays a lost frame reply without voting twice", async () => {
-    const client = new Spaniel(options);
-    const fetch = globalThis.fetch;
-    const WebSocket = globalThis.WebSocket;
-    let drop = true;
-    if (transport === "http") {
-      globalThis.fetch = async (url, init) => {
-        const response = await fetch(url, init);
-        if (drop && String(url).includes("/frames?")) {
-          assert.equal((await response.json()).seq, 0);
-          drop = false;
-          throw new TypeError("reply lost");
-        }
-        return response;
-      };
-    } else {
-      globalThis.WebSocket = class extends WebSocket {
-        constructor(...args) {
-          super(...args);
-          this.addEventListener("message", e => {
-            if (drop && JSON.parse(e.data).kind === "frame") {
-              drop = false;
-              e.stopImmediatePropagation();
-              this.close();
-            }
-          });
-        }
-      };
+test("latest keeps one waiting frame, reports skipped samples and breaks comparisons", async t => {
+  const source = join(dir, "live.mp4");
+  const make = spawn("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=red:s=320x180:r=5:d=2", "-bf", "0", source]);
+  assert.equal((await once(make, "exit"))[0], 0);
+  const client = new NodeClient(options);
+  const { fetch } = globalThis;
+  t.after(() => { globalThis.fetch = fetch; });
+  const gaps = [];
+  globalThis.fetch = async (url, init) => {
+    const response = await fetch(url, init);
+    if (String(url).includes("/frames?")) {
+      gaps.push(new URL(url).searchParams.get("gap") === "true");
+      if (gaps.length === 1) await delay(1100); // slow first inference
     }
+    return response;
+  };
+  const packets = [];
+  const q = { type: "moment", id: "move", text: "Red changed" };
+  for await (const packet of client.watch(source, q, { sampling: "latest" })) packets.push(packet);
+  assert.equal(packets[0].time_ms, 0);
+  assert.ok(packets.length >= 2 && packets.length < 10);
+  assert.equal(packets.reduce((n, r) => n + r.dropped + 1, 0), 10);
+  assert.deepEqual(gaps, packets.map(r => r.dropped > 0));
+  for (const [i, r] of packets.entries()) {
+    assert.equal(r.seq, i);
+    if (i) assert.ok(r.time_ms > packets[i - 1].time_ms);
+    if (r.dropped) assert.equal(r.answers.move.evidence, undefined);
+  }
+  assert.equal((await client.health()).streams, 0);
+
+  const abort = new AbortController();
+  const live = client.watch(source, q, { sampling: "latest", signal: abort.signal });
+  assert.equal((await live.next()).value.seq, 0);
+  abort.abort();
+  await assert.rejects(live.next(), { name: "AbortError" });
+  for await (const _packet of client.watch(source, q, { sampling: "latest" })) break;
+  await assert.rejects(client.watch(join(dir, "missing.mp4"), q, { sampling: "latest" }).next(), /FFmpeg/);
+  assert.equal((await client.health()).streams, 0);
+});
+
+// Let the real server finish the operation, then lose its reply at the caller.
+function loseReply(t, transport, kind) {
+  const { fetch, WebSocket } = globalThis;
+  let lost;
+  t.after(() => {
+    globalThis.fetch = fetch;
+    globalThis.WebSocket = WebSocket;
+  });
+  if (transport === "http") {
+    globalThis.fetch = async (url, init) => {
+      const response = await fetch(url, init);
+      if (!lost && (kind === "frame" ? String(url).includes("/frames?") : init.method === "PUT")) {
+        lost = await response.json();
+        throw new TypeError("reply lost");
+      }
+      return response;
+    };
+  } else {
+    globalThis.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("message", e => {
+          if (!lost && JSON.parse(e.data).kind === kind) {
+            lost = JSON.parse(e.data);
+            e.stopImmediatePropagation();
+            this.close();
+          }
+        });
+      }
+    };
+  }
+  return () => lost;
+}
+
+for (const transport of ["http", "websocket"]) {
+  test(transport + " replays a lost frame reply without voting twice", async t => {
+    const lost = loseReply(t, transport, "frame");
+    const stream = await new Spaniel(options).connect({ id: "red", text: "Is it red?", filter: { votes: 2 } }, { transport });
     try {
-      const stream = await client.connect({ id: "red", text: "Is it red?", filter: { votes: 2 } }, { transport });
+      const bytes = new Uint8Array(png);
+      const pending = stream.send(bytes, { timeMs: 0 });
+      bytes.fill(0);
+      const first = await pending;
+      assert.deepEqual(first, lost());
+      assert.equal(first.seq, 0);
+      assert.equal(first.changes.length, 0);
+      assert.equal(stream.nextSeq, 1);
+      const next = await stream.send(png, { timeMs: 200 });
+      assert.equal(next.seq, 1);
+      assert.equal(next.changes[0].value, true);
+    } finally {
+      await stream.close();
+    }
+  });
+
+  test(transport + " explicitly refreshes a lost edit and preserves unchanged votes", async t => {
+    const lost = loseReply(t, transport, "update");
+    const stream = await new Spaniel(options).connect("Is it red?", { transport });
+    try {
+      await stream.send(png, { timeMs: 0 });
+      await assert.rejects(stream.add({ id: "blue", text: "Is it blue?" }));
+      assert.equal(lost().version, 2);
+      assert.equal(stream.version, 1);
+      await assert.rejects(stream.send(png, { timeMs: 200 }), { code: "version_conflict" });
+      await assert.rejects(stream.disconnect(), { code: "version_conflict" });
+      await stream.refresh();
+      assert.equal(stream.version, 2);
+      assert.equal(stream.questions[1].text, "Is it blue?");
+      assert.equal(stream.nextSeq, 1);
+      const next = await stream.send(png, { timeMs: 200 });
+      assert.equal(next.answers.blue.value, false);
+      assert.equal((await stream.send(png, { timeMs: 400 })).changes[0].id, "q1");
+    } finally {
+      await stream.close();
+    }
+    await assert.rejects(stream.refresh(), /closed/);
+  });
+
+  for (const action of ["refresh", "disconnect", "replace"]) {
+    test(transport + " recovers the next sequence via " + action, async t => {
+      const lost = loseReply(t, transport, "frame");
+      const stream = await new Spaniel({ ...options, frameRetries: 0 }).connect("Red?", { transport });
       try {
-        const bytes = new Uint8Array(png);
-        const pending = stream.send(bytes, { timeMs: 0 });
-        bytes.fill(0);
-        const first = await pending;
-        assert.equal(drop, false);
-        assert.equal(first.seq, 0);
-        assert.equal(first.changes.length, 0);
+        await assert.rejects(stream.send(png, { timeMs: 0 }));
+        assert.equal(lost().seq, 0);
+        assert.equal(stream.nextSeq, 0);
+        await assert.rejects(stream.send(png, { timeMs: 200 }), { code: "sequence_conflict" });
+        if (action === "replace") await stream.replace("Blue?");
+        else await stream[action]();
         assert.equal(stream.nextSeq, 1);
-        const next = await stream.send(png, { timeMs: 200 });
-        assert.equal(next.seq, 1);
-        assert.equal(next.changes[0].value, true);
+        assert.equal((await stream.send(png, { timeMs: 200 })).seq, 1);
       } finally {
         await stream.close();
       }
-    } finally {
-      globalThis.fetch = fetch;
-      globalThis.WebSocket = WebSocket;
-    }
-  });
+    });
+  }
 }
 
 test("cleanup preserves the frame error after a stream has been retired", async () => {

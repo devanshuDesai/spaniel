@@ -9,16 +9,17 @@ const EOI = Buffer.from([0xff, 0xd9]);
 const MAX_BYTES = 4194304;
 
 /** Split the MJPEG written by our FFmpeg invocation, including markers spanning chunks. */
-async function* images(source: string, fps: number, signal?: AbortSignal): AsyncGenerator<Buffer> {
+async function* images(source: string, fps: number, signal?: AbortSignal, pace = false): AsyncGenerator<Buffer> {
   if (source !== "-" && !source.includes("://") && /\.(jpe?g|png)$/i.test(source)) {
     yield await readFile(source, signal ? { signal } : {});
     return;
   }
+  const speed = pace && !source.includes("://") ? ["-re"] : [];
   const child = spawn("ffmpeg", [
-    "-nostdin", "-v", "error", "-i", source === "-" ? "pipe:0" : source,
+    "-nostdin", "-v", "error", ...speed, "-i", source === "-" ? "pipe:0" : source,
     "-map", "0:v:0", "-map_metadata", "-1", "-an", "-vf", "fps=" + fps,
     "-c:v", "mjpeg", "-q:v", "3", "-f", "image2pipe", "pipe:1",
-  ], { stdio: [source === "-" ? "inherit" : "ignore", "pipe", "ignore"], ...(signal ? { signal } : {}) });
+  ], { stdio: [source === "-" ? "inherit" : "ignore", "pipe", "ignore"], killSignal: "SIGKILL", ...(signal ? { signal } : {}) });
   const exited = new Promise<boolean>(resolve => {
     child.once("error", () => resolve(false));
     child.once("close", code => resolve(code === 0));
@@ -47,17 +48,70 @@ async function* images(source: string, fps: number, signal?: AbortSignal): Async
   }
 }
 
+type Sample = { image: Buffer; timeMs: number; dropped: number };
+
+async function* samples(source: string, fps: number, latest: boolean, signal?: AbortSignal): AsyncGenerator<Sample> {
+  if (!latest) {
+    let index = 0;
+    for await (const image of images(source, fps, signal)) {
+      yield { image, timeMs: Math.round(index++ * 1000 / fps), dropped: 0 };
+    }
+    return;
+  }
+
+  // Drain the decoder while inference or the consumer is busy. Retain one unsent image.
+  const stop = new AbortController();
+  const reading = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+  let pending: Sample | undefined, wake: (() => void) | undefined;
+  let ended = false, failure: unknown;
+  const reader = (async () => {
+    let start: number | undefined, last = -1;
+    try {
+      for await (const image of images(source, fps, reading, true)) {
+        const now = performance.now();
+        start ??= now;
+        last = Math.max(last + 1, Math.round(now - start));
+        pending = { image, timeMs: last, dropped: pending ? pending.dropped + 1 : 0 };
+        wake?.();
+      }
+    } catch (error) {
+      failure = error;
+    } finally {
+      ended = true;
+      wake?.();
+    }
+  })();
+  try {
+    while (!ended || pending) {
+      if (!pending) await new Promise<void>(resolve => { wake = resolve; });
+      wake = undefined;
+      if (!pending) break;
+      const newest = pending;
+      pending = undefined;
+      yield newest;
+    }
+    signal?.throwIfAborted();
+    if (failure) throw failure;
+  } finally {
+    stop.abort();
+    await reader;
+  }
+}
+
+export type WatchOptions = ConnectOptions & { signal?: AbortSignal; sampling?: "ordered" | "latest" };
+
 export class Spaniel extends Client {
-  /** Decode and sample a file, URL, or '-' locally. Timestamps count sample periods from zero. */
-  async *watch(source: string, questions: Questions, options: ConnectOptions & { signal?: AbortSignal } = {}): AsyncGenerator<Result> {
+  /** Process samples in order, or use "latest" to skip stale camera frames and report drops. */
+  async *watch(source: string, questions: Questions, options: WatchOptions = {}): AsyncGenerator<Result> {
     options.signal?.throwIfAborted();
+    if (options.sampling !== undefined && !["ordered", "latest"].includes(options.sampling)) throw new RangeError("Invalid sampling mode");
     const stream = await this.connect(questions, options);
     let closing = false;
     try {
-      for await (const image of images(source, stream.frameRate, options.signal)) {
+      for await (const { image, timeMs, dropped } of samples(source, stream.frameRate, options.sampling === "latest", options.signal)) {
         options.signal?.throwIfAborted();
-        const timeMs = Math.round(stream.nextSeq * 1000 / stream.frameRate);
-        yield await stream.send(image, { timeMs });
+        const packet = await stream.send(image, { timeMs, gap: dropped > 0 });
+        yield { ...packet, dropped };
       }
       if (!stream.nextSeq) throw new Error("No frame came from the video");
       closing = true;

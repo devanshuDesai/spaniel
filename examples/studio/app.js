@@ -12,17 +12,17 @@ const orderPrompts = {
 const prompts = {
   warehouse: ["How many workers are visible?", "Are both workers to the right of the tape?",
     "What color are the safety vests?", "A worker crossed the tape", "person", "orange vest", "orange, yellow, cannot tell"],
-  parking: ["How many cars are moving?", "Is the red car parked?",
-    "Which way is the red car moving?", "A vehicle came to a stop", "red car", "rear light", "left, right, stopped, cannot tell"],
+  parking: ["How many cars are visible?", "Is the red car in the lower half?",
+    "Where is the red car?", "A vehicle came to a stop", "red car", "rear light", "left, center, right, not visible"],
   conveyor: ["How many pineapples are on the belt?", "Is a pineapple in the left half?",
     "Which part of the belt is occupied?", "A pineapple entered the frame", "pineapple", "pineapple leaves", "left, right, both, neither"],
-  file: ["How many people are visible?", "Is anyone walking?", "What is the main activity?", "Someone entered the frame",
-    "person", "face", "walking, sitting, standing, cannot tell"],
+  file: ["How many people are visible?", "Is anyone on the left?", "Where is this scene?", "Someone entered the frame",
+    "person", "face", "indoors, outdoors, cannot tell"],
 };
 
 let clip = "warehouse", url = null, stream = null, applied = null;
 let playing = false, busy = false, queued = null, timer = null, elapsed = 0, startMs = 0, frames = 0, log = [];
-let connectedAt = 0;
+let needsRefresh = false;
 const time = ms => Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0");
 const precise = ms => time(ms) + "." + String(ms % 1000).padStart(3, "0");
 const duration = () => Math.round((video.duration || 0) * 1000);
@@ -63,6 +63,12 @@ function question() {
   return q;
 }
 
+// Service metadata includes defaults that are implicit in this form.
+function sameQuestion(a, b) {
+  return a.id === b?.id && a.type === b.type && a.text === b.text &&
+    Boolean(a.heatmap) === Boolean(b.heatmap) && JSON.stringify(a.options ?? []) === JSON.stringify(b.options ?? []);
+}
+
 function refresh() {
   const locked = playing || busy;
   $("#run").disabled = !video.videoWidth || !Number.isFinite(video.duration) || (busy && !playing);
@@ -70,7 +76,7 @@ function refresh() {
   for (const el of document.querySelectorAll("[data-clip], #reset, #seek, #settings, #load")) el.disabled = locked;
   $("#seek").disabled ||= !duration();
   let dirty = true;
-  try { dirty = JSON.stringify(question()) !== JSON.stringify(queued ?? applied); } catch {}
+  try { dirty = !sameQuestion(question(), queued ?? applied); } catch {}
   $("#apply").disabled = !(stream || playing) || !dirty;
   $("#apply").firstChild.textContent = queued ? "Queued " : "Apply change ";
   $("#download").disabled = !log.length;
@@ -184,6 +190,7 @@ function record(packet) {
 async function finish() {
   const current = stream;
   stream = null;
+  needsRefresh = false;
   queued = applied = null;
   if (current) {
     try { record(await current.close()); }
@@ -224,11 +231,62 @@ async function source(name, file) {
   preset();
 }
 
-async function edit(q) {
-  const reply = await stream.replace(q);
-  clear();
-  applied = q;
-  record(reply);
+function advance() {
+  // A processed frame advances the video even when its reply never reached the log.
+  elapsed = startMs + Math.round(stream.nextSeq * 1000 / stream.frameRate);
+}
+
+async function reconcile() {
+  const { version, nextSeq } = stream;
+  await stream.refresh();
+  needsRefresh = false;
+  applied = stream.questions[0];
+  if (version !== stream.version || nextSeq !== stream.nextSeq) clear();
+  advance();
+  if (nextSeq !== stream.nextSeq) {
+    status("A frame reply was lost. The log has a gap. Resume at " + precise(elapsed) + ".");
+  } else if (version !== stream.version) {
+    status("The edit reply was lost. The engine is using “" + applied.text + "”.");
+  } else {
+    status("The engine is still using “" + applied.text + "”. Apply your draft or resume.");
+  }
+}
+
+async function failed(error) {
+  playing = false;
+  $("#badge").textContent = "Paused";
+  if (stream && (error.status === 409 || error instanceof TypeError || error.name === "TimeoutError")) {
+    needsRefresh = true;
+    try {
+      await reconcile();
+      return;
+    } catch (retryError) {
+      error = retryError;
+    }
+  }
+  if (!stream || error.status === 404 || error.status === 500) {
+    stream = queued = applied = null;
+    needsRefresh = false;
+    clear();
+  }
+  status(problem(error));
+}
+
+async function applyQueued() {
+  if (needsRefresh) await reconcile();
+  while (queued) {
+    const q = queued;
+    // Keep the in-flight edit visible so a user can even revert it before it lands.
+    try {
+      if (sameQuestion(q, applied)) continue;
+      const reply = await stream.replace(q);
+      clear();
+      applied = q;
+      record(reply);
+    } finally {
+      if (queued === q) queued = null;
+    }
+  }
 }
 
 async function sample() {
@@ -239,18 +297,22 @@ async function sample() {
   try {
     if (!stream) {
       $("#badge").textContent = "Connecting…";
+      // Start from the form. Only edits submitted during this open should follow it.
+      queued = null;
       const q = question();
       stream = await client().connect(q);
       applied = q;
-      connectedAt = frames;
       startMs = elapsed;
       $("#settings").classList.add("connected");
       clear();
     }
-    if (queued) {
-      const q = queued;
-      queued = null;
-      await edit(q);
+    await applyQueued();
+    if (!playing) return;
+    if (elapsed >= duration()) {
+      playing = false;
+      await finish();
+      $("#badge").textContent = "Complete";
+      return;
     }
     $("#badge").textContent = "Sampling · " + stream.frameRate + " fps";
     draw.clearRect(0, 0, overlay.width, overlay.height);
@@ -268,21 +330,18 @@ async function sample() {
     if (!jpeg) throw new Error("Could not read the current image.");
     record(await stream.send(jpeg, { timeMs: elapsed }));
     const period = 1000 / stream.frameRate;
-    elapsed = startMs + Math.round((frames - connectedAt) * period);
+    advance();
     if (elapsed >= duration()) {
       playing = false;
       await finish();
       $("#badge").textContent = "Complete";
-    } else if (playing) {
-      timer = setTimeout(sample, Math.max(0, period - (performance.now() - start)));
     } else {
-      $("#badge").textContent = "Paused";
+      await applyQueued();
+      if (playing) timer = setTimeout(sample, Math.max(0, period - (performance.now() - start)));
+      else $("#badge").textContent = "Paused";
     }
   } catch (error) {
-    playing = false;
-    if (error.status === 404 || error.status === 500) stream = queued = applied = null;
-    $("#badge").textContent = "Paused";
-    status(problem(error));
+    await failed(error);
   } finally {
     busy = false;
     refresh();
@@ -305,17 +364,14 @@ $("#run").onclick = async () => {
 
 $("#apply").onclick = async () => {
   status();
-  try {
-    const next = question();
-    if (playing || busy) queued = next;
-    else if (stream) {
-      busy = true;
-      refresh();
-      try { await edit(next); } finally { busy = false; }
-    }
-  } catch (error) {
-    if (error.status === 404 || error.status === 500) stream = queued = applied = null;
-    status(problem(error));
+  try { queued = question(); }
+  catch (error) { status(problem(error)); return; }
+  if (stream && !busy && !playing) {
+    busy = true;
+    refresh();
+    try { await applyQueued(); }
+    catch (error) { await failed(error); }
+    finally { busy = false; }
   }
   refresh();
 };

@@ -117,12 +117,24 @@ export class Stream {
   get nextSeq(): number { return this.#seq; }
   get questions(): Question[] { return structuredClone(this.#questions); }
 
-  async #one(action: () => Promise<Result>): Promise<Result> {
+  async #one<T>(action: () => Promise<T>): Promise<T> {
     if (this.#busy) throw new Error("Await the previous operation first");
     if (this.#end) throw new Error("Stream is closed");
     this.#busy = true;
     try { return await action(); }
     finally { this.#busy = false; }
+  }
+
+  /** Adopt the current questions and counters. This skips any unacknowledged frame result. */
+  refresh(): Promise<void> {
+    return this.#one(async () => {
+      const current = this.#socket
+        ? await this.#socket.refresh()
+        : await this.#request<Session>(this.#path, "GET");
+      this.#questions = current.questions;
+      this.#version = current.version;
+      this.#seq = current.next_seq;
+    });
   }
 
   /** Send encoded JPEG/PNG. Repeat the same call to retry when a frame reply was lost. */
@@ -163,6 +175,7 @@ export class Stream {
         : await this.#request<Result>(this.#path + "/questions", "PUT", params);
       this.#questions = params.questions;
       this.#version = result.version;
+      this.#seq = result.seq;
       return result;
     });
   }
@@ -182,9 +195,13 @@ export class Stream {
   }
 
   disconnect(): Promise<Result> {
-    return this.#one(() => this.#socket
-      ? this.#socket.command({ op: "gap", version: this.#version })
-      : this.#request(this.#path + "/gap", "POST"));
+    return this.#one(async () => {
+      const result = this.#socket
+        ? await this.#socket.command({ op: "gap", version: this.#version })
+        : await this.#request<Result>(this.#path + "/gap?version=" + this.#version, "POST");
+      this.#seq = result.seq;
+      return result;
+    });
   }
 
   async close(): Promise<Result> {

@@ -34,7 +34,20 @@ for await (const result of client.watch("../../docs/media/warehouse.mp4", [
 }
 ```
 
-`watch(source, questions, { transport, signal })` reads a local video, FFmpeg address, `"-"` for stdin or a JPEG/PNG file. Video timestamps start at zero and advance at the server’s configured sample rate. For exact camera timestamps, use `send`. Breaking the loop closes the stream and decoder. An `AbortSignal` can interrupt the local decoder. Process errors omit the source address.
+`watch(source, questions, { transport, signal, sampling })` reads a local video, FFmpeg address, `"-"` for stdin or a JPEG/PNG file. Breaking the loop closes the stream and decoder. An `AbortSignal` can interrupt the local decoder. Process errors omit the source address.
+
+- **Recordings** use `sampling: "ordered"` by default. Spaniel processes every FFmpeg sample at fixed time steps from zero. A slow consumer can fall behind a live feed.
+- **Live cameras** can use `sampling: "latest"`. While a frame is being processed, the reader keeps only the newest waiting sample. `result.dropped` counts overwritten samples since the previous send. A skip breaks partial temporal comparisons. Times measure milliseconds since the first decoded sample. The reader cannot count losses upstream or remove buffering inside the camera or FFmpeg. Supply `send` with camera timestamps when capture time matters.
+
+```js
+for await (const result of client.watch(process.env.CAMERA_URL,
+  { id: "gate", type: "moment", text: "The gate swung open" },
+  { sampling: "latest", transport: "websocket" }
+)) {
+  if (result.dropped) console.warn("Skipped samples", result.dropped);
+  for (const event of result.changes) console.log(event.time_ms, event.question);
+}
+```
 
 ## Supply frames and edit in place
 
@@ -73,8 +86,11 @@ Create the sample JPEGs using the [FFmpeg example](../../docs/python.md#bring-yo
 | `stream.update(id, text)` | Edit just the wording of one signal. |
 | `stream.add(question)` and `stream.remove(id)` | Add or retire one signal. Keep 1–8 questions active. |
 | `stream.replace(questions)` | Change types, options, thresholds or the whole set. |
-| `stream.disconnect()` | Clear votes and temporal evidence after a source interruption. |
+| `stream.refresh()` | Read the current `questions`, `version` and `nextSeq` from the same stream, over HTTP or WebSocket. |
+| `stream.disconnect()` | Clear votes and partial comparisons after a source interruption. Moment cooldowns still apply. |
 | `stream.close()` | Finish and retrieve unresolved results. Subsequent closes return the same result. |
+
+If an edit reply is lost, `await stream.refresh()` and compare `stream.questions` with your intended edit. A refresh skips any frame result the server already processed. To recover that result, repeat the original `send` first. Advance your capture timestamp if `stream.nextSeq` advanced. See [clocks and retries](../../docs/api.md#clocks-and-retries).
 
 Read `result.answers[id]` for raw measurements, `result.changes` for transitions, pulses and locations. An answer can be `null`. Narrow by `answer.type` before using `answer.value`. `SpanielError` carries `code` and `problem`. HTTP responses also have `status`. See the [result format](../../docs/api.md#results).
 

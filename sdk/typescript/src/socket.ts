@@ -38,18 +38,29 @@ export class Socket {
     });
   }
 
-  async open(): Promise<void> {
+  async #ready(ws: WebSocket, send?: string): Promise<Session> {
+    const first = await this.read<Session & { kind: string }>(ws, send);
+    if (first.kind !== "ready" || first.id !== this.session.id) {
+      this.detach();
+      throw new Error("Unexpected WebSocket greeting");
+    }
+    return first;
+  }
+
+  async open(): Promise<Session | undefined> {
     if (this.#socket?.readyState === WebSocket.OPEN) return;
     this.detach();
     const protocols = ["spaniel.v1"];
     if (this.session.ws_ticket) protocols.push("stream." + this.session.ws_ticket);
     const ws = new WebSocket(this.address, protocols);
     this.#socket = ws;
-    const first = await this.read<Session & { kind: string }>(ws);
-    if (first.kind !== "ready" || first.id !== this.session.id) {
-      this.detach();
-      throw new Error("Unexpected WebSocket greeting");
-    }
+    return this.#ready(ws);
+  }
+
+  async refresh(): Promise<Session> {
+    // Reattachment also sends metadata. Only an explicit refresh adopts it,
+    // so a lost frame can still be replayed using its original sequence.
+    return await this.open() ?? this.#ready(this.#socket!, JSON.stringify({ op: "refresh" }));
   }
 
   async command(data: object): Promise<Result> {
