@@ -112,6 +112,7 @@ class Session:
         self.period_ms = 1000 / settings.frame_rate
         self.program = runtime.prepare(rows, self.period_ms)
         self.seq, self.last, self.seen, self.cleaned = 0, None, None, None
+        self.last_frame = None
         self.version = 1
         self.past = deque(maxlen=VOTES)
         self.store = self.pictures = None
@@ -188,14 +189,15 @@ class Session:
         start = time.perf_counter()
         if self.closed:
             raise RuntimeError("stream is closed")
-        if self.last is not None:
-            if t <= self.last:
-                raise ValueError("frame timestamps must increase")
-            gap = gap or t - self.last > 2.5 * self.period_ms
+        if self.last is not None and t <= self.last:
+            raise ValueError("frame timestamps must increase")
+        # An expiry tick advances the clock without supplying a sample.
+        if self.last_frame is not None:
+            gap = gap or t - self.last_frame > 2.5 * self.period_ms
         # A rejected input above is retryable. After inference has begun even a
         # ValueError can mean partially updated votes or model buffers. Treat it
         # as a processing failure, never as a client error with a public message.
-        self.last = t
+        self.last = self.last_frame = t
         try:
             changes, vector = self._step(held, t, shape, gap, raw)
         except Exception as exc:
@@ -221,6 +223,7 @@ class Session:
 
     def disconnect(self, t):
         self.past.clear()
+        self.last_frame = None
         if self.last is not None:
             self.last = t
         self.answers, changes = self.answers.revise(self.answers.questions, t, self.period_ms, disconnect=True)

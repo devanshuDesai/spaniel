@@ -229,8 +229,15 @@ def test_cached_comparison_matches_two_images(tiny_qwen):
         from vqengine.registry import moment_rows
         e.newest -= 3
         earlier = e.feature()
-        e.store[e.newest % e.ring].zero_()
-        e.newest += 3
+        snapshot = earlier.clone()
+        last = e.newest + 3
+        for slot in range(e.ring):
+            e.slot.fill_(slot)
+            e.ask[e.budget](torch.randn_like(pixels[0]))
+        torch.testing.assert_close(earlier, snapshot, rtol=0, atol=0)
+        e.newest = last
+        e.slot.fill_(last % e.ring)
+        e.ask[e.budget](pixels[1])
         for probes in (moment_rows("A person gets up"), order_rows(parse_order(RACE))):
             cached = e.compare(3, probes, earlier=earlier)
             fresh = fixed.answers(fixed(pixels.flatten(0, 1)))

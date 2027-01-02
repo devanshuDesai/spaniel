@@ -153,9 +153,50 @@ def test_moment_is_a_pulse_with_a_local_evidence_window(tmp_path):
     assert all(output_line(e, "binary") == "1" for e in seen)
     assert all(e.event().value is True for e in seen)
     assert [(r.t_on, r.t_off, r.end_cause) for r in IntervalStore.read(tmp_path / "events", "camera", 600)] == [(600, 600, "moment"), (2200, 2200, "moment")]
+    assert store.mark_deleted("camera", 600, 2200, 2500) == 1
+    assert [r.t_on for r in IntervalStore.read(tmp_path / "events", "camera", 600)] == [2200]
     for k in range(12, 15):
         assert not a.frame(k * 200, [YES], gap=k == 12, raw=True)
     assert not a.unresolved(3000)
+    store.db.close()
+
+
+@pytest.mark.parametrize("break_kind", ["gap", "blank", "disconnect"])
+@pytest.mark.parametrize("cooldown_ms", [0, 3000])
+def test_moment_requires_rearming_even_after_discontinuities(break_kind, cooldown_ms):
+    rows = compile_questions([Question("bell", "A bell moved", "moment", cooldown_ms=cooldown_ms)])
+    a = Answers(rows, 200)
+
+    def sample(t, vote=YES, **kwargs):
+        return a.frame(t, [None], compare=lambda *_: [vote], **kwargs)
+
+    for t in range(0, 600, 200):
+        assert not sample(t)
+    assert sample(600)[0].answer == "yes"
+    if break_kind == "disconnect":
+        a, _ = a.revise(rows, 800, 200, disconnect=True)
+    elif break_kind == "blank":
+        assert not sample(800, empty=True)
+    assert not sample(1000, gap=break_kind == "gap")
+    for t in range(1200, 1800, 200):
+        assert not sample(t)                  # no negatives since the first pulse
+    assert not sample(1800, NO) and not sample(2000, NO)
+    assert bool(sample(2200)) is (cooldown_ms == 0)
+    for t in range(2400, 3600, 200):
+        assert not sample(t, NO)
+    assert sample(3600)[0].answer == "yes"
+
+
+def test_expired_votes_during_a_stall_never_emit_or_write_an_interval(tmp_path):
+    store = IntervalStore(str(tmp_path / "events"))
+    f = Filter(votes=2, window_ms=5000, ttl_ms=300, hold_ms=1000)
+    a = Answers(compile_questions([Question("gate", "Open?", filter=f)]), 200, store)
+    for t in (0, 200, 400, 600, 800):
+        a.frame(t, [YES], empty=t == 400)
+    assert not a.tick(1800)
+    a.end(1800)
+    intervals = IntervalStore.read(tmp_path / "events", "camera")
+    assert [(r.t_on, r.t_off) for r in intervals] == [(200, 500)]
     store.db.close()
 
 

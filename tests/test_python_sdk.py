@@ -94,6 +94,25 @@ def test_interleaved_streams_keep_their_own_frames(engine):
         a.send(picture())
 
 
+def test_timer_ticks_do_not_bridge_a_video_stall(engine):
+    from vqengine.input_frame import prepare_frame
+    from vqengine.registry import compile_questions
+    from vqengine.session import Runtime, Session
+    instance, _, picture = engine
+    rows = compile_questions([Question("motion", "red changed", "moment"), Question("race", "Did red turn on before blue turned off?")])
+    with Session(Runtime(instance, shared=True), rows, Settings()) as s:
+        image, shape = prepare_frame(picture())
+        for t in (0, 200, 400):
+            s.frame(image, t, shape=shape)
+        s.tick(5000)
+        for t in (5200, 5400, 5600):
+            s.frame(image, t, shape=shape)
+        assert not instance.comparisons
+        packet = s.frame(image, 5800, shape=shape)
+        assert len(instance.comparisons) == 2
+        assert packet.raw["motion"].evidence["window_ms"] == (5200, 5800)
+
+
 def test_live_edit_is_atomic_and_history_keeps_named_results(engine, tmp_path):
     _, _, picture = engine
     with spaniel.connect([Question("color", "Is it red?"), Question("total", "How many?", "count")],
@@ -162,6 +181,58 @@ def test_spatial_coordinates_maps_and_per_stream_switching(engine):
             else:
                 assert r.answers["box"].heatmap is None
         assert instance.detections == 6 and instance.detector.calls == 2 and instance.map_encodes == 1
+
+
+def test_known_heatmap_peak_survives_unpadding():
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    from vqengine.engine import Heatmap
+    from vqengine.spatial import points_for, unpad
+
+    class Vision(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.tokens = torch.nn.Parameter(torch.zeros(1, 2 + 18 * 32, 2), requires_grad=False)
+            self.tokens[0, :, 1] = 1
+            self.tokens[0, 2 + 7 * 32 + 8] = torch.tensor([1., 0.])
+
+        def forward(self, pixel_values):
+            return SimpleNamespace(last_hidden_state=self.tokens)
+
+    heat = Heatmap(Vision(), width=2)
+    heat.bank[0, 0] = 1
+    heat.back[:, 1] = 1
+    maps, _ = heat(None)
+    grid = unpad(maps[0], (1080, 1440))
+    assert grid.shape == (18, 24)
+    assert grid[7, 4] == 255 and grid.sum() == 255
+    assert points_for(grid, 1.) == [{"x": 4.5 / 24, "y": 7.5 / 18, "score": 1.}]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="requires FFmpeg")
+def test_spatial_stdin_preserves_four_by_three_geometry(tmp_path):
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    video = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=320x240:r=5:d=1", "-bf", "0",
+        "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "-",
+    ])
+    script = """
+import spaniel
+from pixel_engine import PixelEngine
+from vqengine.session import Runtime
+with spaniel.Client() as client:
+    client._runtime = Runtime(PixelEngine(), shared=True)
+    with client.watch("-", spaniel.Question("pin", "gate", "points", heatmap=True), raw=True) as stream:
+        readings = [r.answers["pin"] for r in stream if r.kind == "frame"]
+        assert readings
+        for pin in readings:
+            assert (pin.heatmap["w"], pin.heatmap["h"]) == (24, 18)
+            assert pin.value == [{"x": 3.5 / 24, "y": 5.5 / 18, "score": .8}]
+"""
+    root = Path(__file__).resolve().parents[1]
+    env = os.environ | {"PYTHONPATH": os.pathsep.join(str(root / p) for p in ("src", "tests"))}
+    subprocess.run([sys.executable, "-c", script], input=video, cwd=tmp_path, env=env, timeout=90, check=True)
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="requires FFmpeg")

@@ -72,7 +72,7 @@ spaniel watch docs/media/conveyor.mp4 --mode none --raw \
 | `--hold-ms` | `1000` | Minimum time before switching known values. Set to 0 for immediate transitions once votes agree. Maximum one day. |
 | `--ttl-ms` | `2000` | Time without a valid vote before the answer becomes unknown. From 1 ms to one day. Must exceed one sample period when several votes are needed. |
 | `--threshold` | Depends on question | Minimum score. Yes/no and moments default to 0.6 and accept values above 0.5 through 1. Counts and choices have no score floor by default. Boxes default to 0.3 and points to 0.5. These four accept values above 0 through 1. |
-| `--cooldown-ms` | `1000` | Minimum interval between moment pulses, from 0 to one day. A repeat also needs two consecutive negative comparisons. |
+| `--cooldown-ms` | `1000` | Minimum interval between moment pulses, from 0 to one day. A repeat also needs two consecutive negative comparisons. A gap, blank frame or reconnect restarts that count and preserves the cooldown. |
 | `--heatmap` | Off | Include a [base64 patch map](api.md#locations) on every box and point reading. |
 | `--reconnect` | `0` | Total retry budget for a network URL, 0–1,000. Backoff starts at 250 ms and caps at 15 s. Each retry clears stale answers and temporal evidence. Stdin and files do not reconnect. |
 

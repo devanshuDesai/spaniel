@@ -105,11 +105,12 @@ class Moment:
 
     def __init__(self, cooldown_ms):
         self.cooldown_ms = cooldown_ms
+        self.fired = None
         self.reset()
 
     def reset(self):
+        # Missing evidence neither rearms an event nor waives its cooldown.
         self.times = deque(maxlen=VOTES + 1)
-        self.fired = None
         self.negatives = 0
 
     def sample(self, t, compare):

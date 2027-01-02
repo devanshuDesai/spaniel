@@ -154,10 +154,14 @@ class Answers:
         fresh = Answers(questions, period_ms, self.store)
         retired = []
         for k, row in self.questions.items():
-            if not disconnect and questions.get(k) == row:
+            unchanged = questions.get(k) == row
+            if unchanged and not disconnect:
                 if k in self.states:
                     fresh.states[k], fresh.trackers[k] = self.states[k], self.trackers[k]
                 continue
+            if unchanged and isinstance(self.states.get(k), Moment):
+                # A reconnect clears partial pairs, but a pulse still needs to rearm.
+                fresh.states[k].fired = self.states[k].fired
             reason = "stream_gap" if disconnect else "config_changed" if k in questions else "retired"
             if k in self.trackers:
                 self._write(self.trackers[k].close(t, reason), t)
