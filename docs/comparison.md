@@ -9,14 +9,14 @@
 | Task | Spaniel CLI | Span-03 public documentation |
 | --- | --- | --- |
 | Watch live | One file or RTSP stream per process. Edit questions while watching. Stable changes as JSON lines. A disconnect ends the run. | SDK or WebSocket. Raw results per processed frame with optional filters. Eight concurrent streams by default. |
-| Ask questions | Yes/no, count up to 9+ and multiple choice. | Yes/no, count, moment, choice, points and boxes. Optional heatmaps. |
+| Ask questions | Yes/no, [before and after](guide.md#ask-which-happened-first), count up to 9+ and multiple choice. | Yes/no, count, moment, choice, points and boxes. Optional heatmaps. |
 | Investigate later | `vq history` for existing answers. `vq ask` for new questions over saved pictures. | Respan describes context carried through a stream. Its API fixes questions at stream creation. We have not verified an equivalent retrospective search. |
 | Run and pay | Apache-2.0 code and default models. Bring hardware, power and storage. | Cloud. Advertised $0.20 per camera-hour at 5 FPS, 480p and one question. |
 | Build an integration | [Pipe changes into Python](../examples/alerts.py). No bundled service or API. | Six SDKs and a streaming API. |
 
 Respan sources include the [announcement and pricing example](https://www.respan.ai/blog/introducing-span-3), [questions](https://www.respan.ai/docs/span-03/questions), [limits](https://www.respan.ai/docs/span-03/errors-and-limits) and [sampling settings](https://www.respan.ai/docs/span-03/parameters). A demo in the announcement can use additional tools. Check the API types before building around it.
 
-Spaniel’s benchmark engine also supports tracks, boxes, heatmaps, multi-frame questions, short text and historical work between live frames. `vq watch` does not expose those features yet. The demo brackets come from the CPU color filters in [replay.py](../examples/replay.py).
+Spaniel’s benchmark engine also supports tracks, boxes, heatmaps, general multi-frame questions, short text and historical work between live frames. `vq watch` does not expose those features yet. The demo brackets come from the CPU color filters in [replay.py](../examples/replay.py).
 
 ## What does “memory” buy you?
 

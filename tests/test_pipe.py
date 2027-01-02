@@ -67,12 +67,17 @@ import torch
 from vqengine import cli, watch
 class Engine:
     def __init__(self, *args, **kw):
+        self.samples = []
         self.fp = SimpleNamespace(tok=SimpleNamespace(encode=lambda s, **kw: s.split()))
     def register(self, rows):
         self.count = rows[0]['type']=='count'
     def reset(self):
-        pass
+        self.samples.clear()
+    def compare(self, gap, probes):
+        previous, current = self.samples[-1-gap], self.samples[-1]
+        return [torch.eye(3)[int(x == y)] for x, y in zip(previous, current)]
     def frame(self, k, picture):
+        self.samples.append((int(picture[500,500,0]) > 100, int(picture[500,500,2]) > 100))
         red = picture[500,500,0] > 100
         p = torch.eye(10)[4 if red else 0] if self.count else torch.eye(3)[0 if red else 1]
         return dict(p=[p], empty=False)
@@ -82,18 +87,23 @@ cli.main([*sys.argv[1:], '--models-dir', '.', '--device', 'cpu', '--mode', 'none
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="pipe requires ffmpeg")
-@pytest.mark.parametrize("mode,expected", [("binary", b"0\n1\n"), ("int", b"0\n4\n")])
-def test_real_video_over_stdin(tmp_path, mode, expected):
+@pytest.mark.parametrize("mode,question,expected", [
+    ("binary", "Is it red?", b"0\n1\n"), ("int", "How many?", b"0\n4\n"),
+    ("binary", "Did red turn on before blue turned off?", b"1\n"),
+    ("binary", "Did red turn on after blue turned off?", b"0\n"),
+])
+def test_real_video_over_stdin(tmp_path, mode, question, expected):
     pytest.importorskip("torch")
     pytest.importorskip("transformers")
     from vqengine.models import DECISION
     (tmp_path / DECISION).mkdir()
     video = subprocess.check_output([
-        "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x180:r=5:d=1.6",
-        "-f", "lavfi", "-i", "color=red:s=320x180:r=5:d=1.6", "-filter_complex", "concat", "-bf", "0",
+        "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=blue:s=320x180:r=5:d=1.6",
+        "-f", "lavfi", "-i", "color=magenta:s=320x180:r=5:d=1.2",
+        "-f", "lavfi", "-i", "color=red:s=320x180:r=5:d=1.6", "-filter_complex", "concat=n=3", "-bf", "0",
         "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "-",
     ])
-    args = [sys.executable, "-c", PIPE, "--output=" + mode, "How many?" if mode == "int" else "Is it red?"]
+    args = [sys.executable, "-c", PIPE, "--output=" + mode, question]
     result = subprocess.run(args, cwd=tmp_path, input=video, capture_output=True, timeout=90,
                             env=os.environ | {"PYTHONPATH": os.path.abspath("src")})
     assert result.returncode == 0, result.stderr

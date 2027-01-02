@@ -68,7 +68,10 @@ details{margin:0 0 28px;color:#acd5f8}summary{cursor:pointer}pre{font-size:14px;
 </aside>
 </section>
 <details><summary>Run a local onboard through Spaniel</summary>
-<p>With the engine installed, use an authorized file that clearly shows the red lights and the car ahead on the left. Keep the camera angle fixed relative to the grid through the start. This rule checks a visible line crossing while the lights are red.</p>
+<p>Use a steady local recording with the lights and one car clearly visible before the start.</p>
+<pre>vq watch onboard.mp4 --mode none -q "Did the car move before the lights went out?"</pre>
+<p>Compare the two reported time ranges with your marks. At 5 FPS each comparison spans about 600 ms. Overlapping ranges give a null answer.</p>
+<p>For a separate grid-line check, use footage with the car ahead on the left. This rule checks a visible line crossing while the lights are red.</p>
 <pre>vq watch onboard.mp4 --mode none --questions-file examples/onboard.txt | python3 examples/alerts.py onboard</pre>
 <p>At the default sample rate, three consecutive votes already span 400 ms. Treat any flag as a reason to check the source frames. A line crossing can lag first movement, and this rule can miss an early roll entirely.</p></details>
 <footer><p>Manual review only. Seeking, camera motion and timing uncertainty can reverse the apparent order. Spaniel does not read the embedded video. No trade or official determination is made.</p>

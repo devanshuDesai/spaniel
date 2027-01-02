@@ -89,7 +89,10 @@ def check_output(questions, output):
 def output_line(change, output):
     """An unknown value has no numeric representation. Only JSON reports those transitions."""
     if output == "json":
-        return json.dumps({"time": when(change.t), "question": change.question, "answer": change.answer, "p": change.p})
+        event = {"time": when(change.t), "question": change.question, "answer": change.answer, "p": change.p}
+        if getattr(change, "evidence", None):
+            event["evidence"] = change.evidence
+        return json.dumps(event)
     if change.answer is None:
         return None
     if output == "binary":
@@ -178,6 +181,8 @@ def do_watch(a):
         value = output_line(change, a.output)
         if value is not None:
             print(value, flush=True)
+        elif getattr(change, "evidence", None):
+            print(f"vq: temporal answer unknown ({change.evidence['reason']})", file=sys.stderr)
 
     def end(*_):
         if stop.running and not stop.asked:                   # one time, so more stops do not give the reader more time
@@ -216,13 +221,22 @@ def do_ask(a):
         raise SystemExit(f"{a.memory} has no stored pictures. `vq watch VIDEO -q … --memory {a.memory}` makes them")
     import torch
 
-    from vqengine.ask import Asker, served
+    from vqcore.temporal import parse_order
+    from vqengine.ask import Asker, ask_order, served
     from vqengine.servers import Server
     folder, device, decision = models_and_device(a)
-    asker = Asker(a.memory, STREAM, folder, decision, device, torch.float16 if device.type == "cuda" else torch.bfloat16)
+    dtype = torch.float16 if device.type == "cuda" else torch.bfloat16
     end = round(time.time() * 1000)
+    start = 0 if a.last is None else end - a.last
+    order = parse_order(a.question)
+    if order:
+        if a.find or a.second_url:
+            raise ValueError("before/after questions use chronological picture pairs and cannot use --find or --second-url")
+        print(json.dumps(ask_order(a.memory, STREAM, folder, decision, device, dtype, order, start, end), indent=1))
+        return
+    asker = Asker(a.memory, STREAM, folder, decision, device, dtype)
     second = served(asker, Server(a.second_url, a.second_kind, a.second_model)) if a.second_url else None
-    answer, _, ms = asker.ask(a.question, a.find, 0 if a.last is None else end - a.last, end, second=second)
+    answer, _, ms = asker.ask(a.question, a.find, start, end, second=second)
     said = "yes" if answer.found else "not found" if answer.looked else "unknown"             # a search of some pictures cannot say "no"
     print(json.dumps({"answer": said, "events": [{"from": when(e.first), "to": when(e.last), "p": round(e.p, 3)} for e in answer.events],
                       "pictures_in_range": answer.pictures, "pictures_looked_at": answer.looked, "longest_gap_s": answer.longest_gap_ms / 1000, "ms": ms}, indent=1))
@@ -255,14 +269,14 @@ def parser():
     p = command("watch", do_watch, "Answer questions about a video or a camera in real time.")
     p.add_argument("video", help="a file, an address such as rtsp://…, or - for video on stdin")
     p.add_argument("--output", choices=("json", "binary", "int"), default="json", help="JSON lines by default. Use binary for one -q or int for one --count")
-    p.add_argument("-q", "--question", action="append", default=[], help="a question with the answer yes or no. Repeat it for more questions")
+    p.add_argument("-q", "--question", action="append", default=[], help="a yes/no question, including Did ... before/after ...? Repeat for more questions")
     p.add_argument("--count", action="append", default=[], metavar="QUESTION", help="a question with a number from 0 to 9 as its answer. 9 means 9 or more")
     p.add_argument("--choice", action="append", default=[], type=parse_choice, metavar='"QUESTION? A, B, …"', help="a question with a list of options")
     p.add_argument("--questions-file", type=Path, help="reload on edit. One line per question starting with yes, count or choice")
     pipe = command("pipe", do_watch, "Read video from stdin and print one number per stable change. The word pipe is optional before --output.")
     pipe.set_defaults(video="-")
     pipe.add_argument("--output", required=True, choices=("binary", "int"), help="binary for yes/no (1/0), int for counts (9 means 9+). Unknowns are skipped")
-    pipe.add_argument("prompt", metavar="QUESTION", help="ask about what is visible in one frame")
+    pipe.add_argument("prompt", metavar="QUESTION", help="ask about a frame or use Did ... before/after ...?")
     for reader in (p, pipe):
         reader.add_argument("--memory", type=Path, help="the folder for the answers and the pictures. Without it, nothing stays on disk")
         reader.add_argument("--settings", type=Path, help="a file with the memory window and the rates, see settings.example.toml")
@@ -271,7 +285,7 @@ def parser():
         reader.add_argument("--mode", default="reduce-overhead", help='the mode of torch.compile. "none" starts faster and runs slower (default: %(default)s)')
     p = command("ask", do_ask, "Search the stored pictures for a thing or an event.")
     p.add_argument("memory", type=Path)
-    p.add_argument("question", help="a question with the answer yes or no about one picture, for example \"Is there a white truck?\"")
+    p.add_argument("question", help="a yes/no question about one picture or Did ... before/after ...? (last 64 pictures)")
     p.add_argument("--find", help='the thing to look for, as a short phrase, for example "a white truck". The search in the index is then better')
     p.add_argument("--last", type=back, help="only this time before now, for example 2h")
     p.add_argument("--second-url", help="a server with a second model that must confirm each event, for example http://127.0.0.1:8000")

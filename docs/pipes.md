@@ -73,7 +73,18 @@ Replace `printf` with your own notification command. For example, use `notify-se
 
 ## Combine two signals
 
-“Did the car cross the line before lights out?” depends on the order of two events. Ask for two visible conditions and let a small program compare their changes. On an authorized onboard clip with the lights and the car ahead on the left visible, run the following.
+For a single decision, put the two events in the same question.
+
+```bash
+curl -fsSL "$ONBOARD_URL" |
+  vq --output=binary "Did the car move before the lights went out?" --mode none
+```
+
+The first confirmed pair gives `1` for movement first or `0` for lights out first. Overlapping times or missing evidence produce no number. Use `vq watch start.mp4 -q "Did the car move before the lights went out?"` to see the [time ranges and any uncertainty](guide.md#ask-which-happened-first). Include a steady view before the start. At 5 FPS the compared frames are about 600 ms apart. Use this to find footage for review.
+
+### Write a custom grid-line rule
+
+For a different measurement, flag a tire crossing a line while the lights are still red. The following pipeline also saves the two underlying signals so you can rerun your own rule. Use an authorized onboard clip with the lights and the car ahead on the left visible.
 
 ```bash
 set -o pipefail

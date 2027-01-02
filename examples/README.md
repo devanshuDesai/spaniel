@@ -98,6 +98,14 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory examples
 2. If embedding is unavailable or you opened the HTML directly, watch on YouTube and type the times in seconds. You can also open a local file and play it at quarter speed.
 3. Export the two manual observations as JSON. A negative difference means you marked movement earlier. Skip the result if the lights, video cuts or camera motion make the order unclear.
 
+### Ask about first movement
+
+```bash
+vq watch onboard.mp4 --mode none -q "Did the car move before the lights went out?"
+```
+
+Use your own steady recording with a clear view of the lights, the car and a little footage before either changes. Compare the two [time ranges](../docs/guide.md#ask-which-happened-first) against your manual marks. Overlapping ranges give `null`. At 5 FPS each comparison spans about 600 ms, so close starts are hard to resolve.
+
 ### Run the onboard rule locally
 
 Use a recording you’re authorized to process. The player above is for manual review. Spaniel never reads the YouTube stream. The [two prompts](onboard.txt) need a clear view of the red lights and the front tire of the car ahead on the left relative to its grid line.

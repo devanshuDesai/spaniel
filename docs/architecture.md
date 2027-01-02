@@ -24,13 +24,19 @@ flowchart LR
 
 1. `source` reads frames from ffmpeg in real time. The engine takes the newest frame, and a frame that waits too long is dropped.
 2. `engine.Engine.frame` copies the frame to the GPU one time. `images` makes the inputs of all models there.
-3. `fixed_pass` answers all questions in one pass. The picture and the system text come first, and each question is a row after them. The rows do not see each other. The answer is the probability of each option, so the model writes no text.
+3. `fixed_pass` answers the single-frame questions in one pass. The picture and the system text come first, and each question is a row after them. The rows do not see each other. The answer is the probability of each option, so the model writes no text.
 4. The picture encoder gives a heatmap for each phrase and the vector for the search. The tracker follows the known objects.
 5. One copy brings all results to the CPU.
 6. `vqcore.answer_state` makes the stable answer. A yes/no answer or a choice needs 3 frames that agree, and a choice also needs more than half of the votes. A count is the middle value of the last frames, from 3 frames or more. An answer without new evidence becomes "not known".
 7. `vqcore.intervals` stores each stable answer with its start and its end. `picture_writer` stores a small picture and its vector, in a process of its own.
 
 The frame passes have fixed shapes. The CLI warms the initial question budget before opening the source. With [live edits](guide.md#change-questions-while-watching), the engine reuses those tensors for new text. A switch to a different budget may need a first compilation. The stream keeps running. Unchanged rows retain their answer state and interval trackers.
+
+### Event order
+
+For a [before/after question](guide.md#ask-which-happened-first), `watch.Answers` ignores the single-frame vote. `Engine.compare` takes the cached visual tokens and deep-stack features from the frame three samples back and the current frame. One extra text pass per pending question scores two independent prompts against both images in chronological order. Each yes or no vote needs at least 0.6 of the three-option probability. `vqcore.temporal.EventOrder` keeps the time range of the first positive comparison in each confirmed run. It compares the two ranges only after both runs reach three votes. No joint probability is inferred.
+
+`vq ask` uses the same rule on pairs of saved pictures. It bypasses the similarity index because the order of the samples matters. Neither this scan nor the extra live text passes are included in the single-frame benchmarks.
 
 ## The time between two frames
 

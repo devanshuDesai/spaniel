@@ -113,3 +113,15 @@ L8_ROWS = L4_ROWS + [
     choice("What is the weather?", ["clear", "rain", "snow", "fog", "night", "indoor", "none of these", "cannot tell"]),
 ]
 LOADS = {"L4": {"rows": L4_ROWS, "objects": 4, "window_rows": 4}, "L8": {"rows": L8_ROWS, "objects": 8, "window_rows": 4}}
+
+
+def order_rows(order):
+    """Independent comparisons of the same two images. Keep time and ordering out of the model's decision."""
+    hint = " Ignore camera motion. Choose C if unclear."
+    return [yes_no(f"Image 1 is earlier. {order.left} between images 1 and 2?{hint}", abstain=True),
+            yes_no(f'Image 1 is earlier. Is this change visible from image 1 to image 2: "{order.right}"?{hint}', abstain=True)]
+
+
+def order_votes(probabilities):
+    """Reject weak answers including cases where the cannot-tell option dominates."""
+    return tuple(True if float(p[0]) >= 0.6 else False if float(p[1]) >= 0.6 else None for p in probabilities)

@@ -12,12 +12,13 @@ import torch
 
 from vqcore.answer_state import AnswerState, Debounce
 from vqcore.intervals import IntervalTracker
-from vqcore.settings import Settings
+from vqcore.settings import VOTES, Settings
+from vqcore.temporal import EventOrder, parse_order
 from vqengine.engine import Engine, Setup
 from vqengine.images import SIZE
 from vqengine.memory import STREAM, alone, open_answers
 from vqengine.picture_writer import Pictures
-from vqengine.questions import label, readout, tokens
+from vqengine.questions import label, order_rows, order_votes, readout, tokens
 from vqengine.runtime import now_ms
 from vqengine.source import Ended, LiveSource, SourceFailed
 
@@ -32,6 +33,7 @@ class Change:
     question: str
     answer: str | None                                        # None: not known
     p: float | None                                           # the probability of the raw answer on this frame
+    evidence: dict | None = None                              # time bounds for a question about order
 
 
 @dataclass
@@ -54,6 +56,10 @@ class Stop:
             raise KeyboardInterrupt
 
 
+def orders(questions):
+    return {q: order for q, row in questions.items() if row["type"] == "yes_no" and (order := parse_order(q))}
+
+
 class Answers:
     """The stable answers of a stream. It needs no model: `frame` takes the option probabilities of each question.
 
@@ -61,7 +67,10 @@ class Answers:
 
     def __init__(self, questions, period_ms, store=None, run=None):
         self.questions, self.store, run = questions, store, run or uuid.uuid4().hex
-        self.states = {q: AnswerState(r["type"], Debounce.for_inference_period(period_ms)) for q, r in questions.items()}
+        events = orders(questions)
+        self.probes = {q: order_rows(order) for q, order in events.items()}
+        self.states = {q: EventOrder(events[q]) if q in events else AnswerState(r["type"], Debounce.for_inference_period(period_ms))
+                       for q, r in questions.items()}
         self.trackers = {q: IntervalTracker(run, q) for q in questions}
 
     def _write(self, revisions, now):
@@ -69,16 +78,25 @@ class Answers:
             row = self.questions[r.question]
             self.store.write(STREAM, replace(r, value=label(row, r.value)) if row["type"] == "choice" else r, now)
 
-    def frame(self, t, probabilities, empty=False):
+    def frame(self, t, probabilities, empty=False, compare=None, gap=False):
         changes = []
         for (q, row), p in zip(self.questions.items(), probabilities):
+            if q in self.probes:
+                state, probes = self.states[q], self.probes[q]
+                if empty or gap:
+                    state.reset()
+                if not empty and state.sample(t, lambda: order_votes(compare(VOTES, probes))):
+                    if state.stable is not None:
+                        self._write(self.trackers[q].open(t, state.stable, t), t)
+                    changes.append(Change(t, q, label(row, state.stable), None, state.evidence()))
+                continue
             vote, _, best = readout(row, p, empty)
             changes += self._changed(q, self.states[q].update(t, vote), t, best)
         return changes
 
     def tick(self, t):
         """No frame came up to the time `t`. An answer without votes becomes unknown."""
-        return [c for q, state in self.states.items() for c in self._changed(q, state.advance(t), t)]
+        return [c for q, state in self.states.items() if q not in self.probes for c in self._changed(q, state.advance(t), t)]
 
     def _changed(self, q, transitions, t, best=None):
         out = []
@@ -100,6 +118,9 @@ class Answers:
                     retired.append(Change(t, q, None, None))
         return fresh, retired
 
+    def unresolved(self, t):
+        return [Change(t, q, None, None, self.states[q].evidence()) for q in self.probes if not self.states[q].done]
+
     def end(self, t):
         for tracker in self.trackers.values():
             self._write(tracker.close(t, "run_ended"), t)
@@ -112,6 +133,9 @@ def event_time(first):
 
 def fit(tok, questions):
     """Raise an error if the questions do not fit into the compiled shape."""
+    for event in orders(questions).values():
+        if max(map(len, tokens(tok, order_rows(event))[0])) > 64:
+            raise ValueError("a temporal clause exceeds 64 tokens including the comparison prompt")
     size = [len(x) for x in tokens(tok, list(questions.values()))[0]]
     if len(size) > MAX_ROWS or sum(size) > MAX_TOKENS:
         raise ValueError(f"{len(size)} questions with {sum(size)} tokens. The limits are {MAX_ROWS} questions and {MAX_TOKENS} tokens together")
@@ -124,16 +148,22 @@ def watch(video, questions, setup: Setup, settings: Settings = Settings(), memor
     stops with an error gives `SourceFailed`, after the answers up to that time are on disk."""
     counts, stop = counts or Counts(), stop or Stop()
     lock = None if memory is None else alone(memory)
-    e = Engine(setup, shapes=(1,), parts=("frame", "localization"), fps=settings.frame_rate)
+    parts = ("frame", "localization")
+    if edits or orders(questions):
+        parts += ("order",)
+    e = Engine(setup, shapes=(1,), parts=parts, fps=settings.frame_rate)
 
     def register(rows):
         fit(e.fp.tok, rows)
         e.register(list(rows.values()))
 
     register(questions)
+    warm_order = next(iter(orders(questions).values()), None)
     blank = torch.zeros(*SIZE, 3, dtype=torch.uint8)
     for k in range(8):                                        # compile and record before the source starts
         e.frame(k, blank)
+        if warm_order and k >= VOTES:
+            e.compare(VOTES, order_rows(warm_order))
     e.reset()
     stop.running, store, pictures = True, None, None
     if lock:
@@ -143,12 +173,16 @@ def watch(video, questions, setup: Setup, settings: Settings = Settings(), memor
             pictures.start()
     answers, source = Answers(questions, 1000 / settings.frame_rate, store), LiveSource(video, fps=settings.frame_rate, loop=False)
     last = cleaned = seen = 0
+    previous = None
     try:
         source.start()
         while not stop.asked and (frames is None or counts.done < frames):
             try:
                 got = source.next(TICK_S)
             except Ended:
+                if counts.done and not stop.asked:
+                    for change in answers.unresolved(last):
+                        out(change)
                 break
             except SourceFailed:
                 if stop.asked:                                # Ctrl-C and systemd stop ffmpeg too
@@ -159,7 +193,9 @@ def watch(video, questions, setup: Setup, settings: Settings = Settings(), memor
                 for c in answers.tick(last):
                     out(c)
                 continue
-            _, first, i, _ = got
+            seq, first, i, _ = got
+            gap = previous is not None and (seq != previous[0] + 1 or first - previous[1] > 2500 / settings.frame_rate)
+            previous = seq, first
             last = max(last + 1, event_time(first))           # also after a step back of the clock
             if edits:
                 updated = edits.poll(answers.questions, register)
@@ -168,7 +204,7 @@ def watch(video, questions, setup: Setup, settings: Settings = Settings(), memor
                     for change in retired:
                         out(change)
             result = e.frame(counts.done, source.memory[i])
-            changes = answers.frame(last, result["p"], result["empty"])
+            changes = answers.frame(last, result["p"], result["empty"], e.compare if answers.probes else None, gap)
             if pictures:
                 pictures.take(last, source.memory[i], event=bool(changes), vector=result["vector"])
             for c in changes:                                 # after the picture, because the reader of the output can be slow

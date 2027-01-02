@@ -16,6 +16,15 @@
   <a href="#performance">Benchmarks</a>
 </p>
 
+**Which happened first?**
+
+```bash
+vq watch start.mp4 \
+  -q "Did the car move before the lights went out?"
+```
+
+With a clear view of both events, Spaniel reports `yes`, `no` or `null` with the time range for each. Change the question to “Did the gate close after the truck left?” and use the same command on a loading dock. [How before and after work →](docs/guide.md#ask-which-happened-first)
+
 **Ping the cashier when more than three people are in line.**
 
 ```bash
@@ -59,7 +68,7 @@ Pause **Warehouse** at **5.6 s**. Switch between the three questions below the v
 | --- | --- |
 | [Parking lot](examples/README.md#replay) | Follow the red car through three zones and time how long it stays in view. |
 | [Conveyor](examples/README.md#replay) | Measure the time between two passes. The pineapple signal fires twice, 5.4 seconds apart. |
-| [Race start](examples/README.md#starting-grid) | Mark lights out and first movement on an F1 onboard. Use your own footage to flag a grid-line crossing for review. |
+| [Race start](examples/README.md#starting-grid) | Mark lights out and first movement on an F1 onboard. Try the same question on your own footage. |
 
 The animations and seven replay presets use [real recordings](docs/licenses.md#demo-footage), camera-specific pixel rules and Spaniel’s answer filter. To ask your own questions, run the vision model below. You can load its answers in the same viewer.
 
@@ -131,6 +140,8 @@ Spaniel checks the file before each frame. The count keeps its history while the
 | [Live inference](https://github.com/devanshuDesai/spaniel/wiki/Speed-on-an-RTX-5090) | **32 ms median, 39 ms p99** from frame arrival to answers. Four questions per frame, 5 FPS, 2,950 frames, RTX 5090, Qwen3-VL-4B in 16-bit. |
 | [Search during that run](benchmarks/README.md) | **1.3 s median**, 3.0 s longest over 922 pictures. |
 | [Separate 24-hour search trial](https://github.com/devanshuDesai/spaniel/wiki/Search-accuracy) | At least one correct event on 48/55 positive questions. False positives on 14/165 negatives, or 18/171 including ambiguous cases. |
+
+These measurements exclude the experimental before/after comparisons.
 
 **Alert timing.** At 5 FPS, three consecutive votes span 400 ms before processing and delivery. Brief events can slip through. The CLI accepts one stream per process and exits on disconnect.
 

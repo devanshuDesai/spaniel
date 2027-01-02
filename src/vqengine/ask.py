@@ -3,17 +3,23 @@
 The process reads the store and changes nothing in it, so `vq watch` can write at the same time. It loads its own copy of the two models.
 `vqengine.late_questions` answers the same questions in the gaps of a live run.
 """
+import sqlite3
 import time
+from collections import deque
+from contextlib import closing
 from pathlib import Path
 
 import torch
 
 from vqcore.search import Index, confirmed, late_question
+from vqcore.settings import VOTES
+from vqcore.temporal import EventOrder
 from vqengine.encoder import Encoder
 from vqengine.fixed_pass import FixedFramePass
 from vqengine.images import stored_picture
 from vqengine.library import FramePass
-from vqengine.questions import readout, tokens, yes_no
+from vqengine.memory import PICTURES
+from vqengine.questions import order_rows, order_votes, readout, tokens, yes_no
 from vqengine.servers import small
 
 TOKENS = 64                            # the longest question, with the rest of the prompt after the picture
@@ -91,3 +97,41 @@ def served(asker, server):
             return out
         return check
     return checker
+
+
+@torch.no_grad()
+def ask_order(folder, stream, models_dir, decision, device, dtype, order, t0, t1):
+    """Compare the newest 64 pictures in time order. Semantic ranking loses the quiet lead-in to each event."""
+    uri = (Path(folder) / PICTURES).resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        where = "FROM pictures WHERE stream=? AND t>=? AND t<?"
+        args = stream, t0, t1
+        db.execute("BEGIN")
+        total = db.execute("SELECT count(*) " + where, args).fetchone()[0]
+        times = [t for t, in db.execute("SELECT t " + where + " ORDER BY t DESC LIMIT 64", args)][::-1]
+
+    rows = order_rows(order)
+    fp = FramePass(Path(models_dir) / decision, device, dtype)
+    fp.prepare(rows, visual_tokens=144, row_len=64, n_images=2)
+    pair = FixedFramePass(fp, budget=128, max_rows=2, max_options=3).eval()
+
+    def compare():
+        answers = pair.answers(pair(fp.pixels([window[0], window[-1]])))
+        return order_votes([p for p, _ in answers])
+
+    state = EventOrder(order)
+    window = deque(maxlen=VOTES + 1)
+    looked = 0
+    for i, t in enumerate(times):
+        image = stored_picture(folder, stream, t)
+        if image is None or (i and t - times[i - 1] > 5000):
+            state.reset()
+            window.clear()
+        if image is not None:
+            window.append(image)
+            looked += 1
+            if state.sample(t, compare):
+                break
+    return {"answer": {None: "unknown", True: "yes", False: "no"}[state.stable], "evidence": state.evidence(),
+            "pictures_in_range": total, "pictures_looked_at": looked, "range_truncated": total > len(times),
+            "longest_gap_s": max((b - a for a, b in zip(times, times[1:])), default=0) / 1000}

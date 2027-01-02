@@ -145,6 +145,15 @@ class Engine:
             self.passes[b], self.ask[b] = f, c(f)
             fp.prepare(rows, visual_tokens=144, row_len=64)
         self.register(rows)
+        if "order" in parts:
+            # Two distinct image prefixes keep the earlier and later samples separate.
+            # The regular frame pass already computed both sets of visual features.
+            fp.prepare([yes_no("Did anything change?")], visual_tokens=144, row_len=64, n_images=2)
+            f = fixed(budget=128, max_rows=2, max_options=3)
+            self.pair_store = self.store.new_empty((1, 1 + self.taps, 288, self.store.shape[-1]))
+            self.pair = StoredPass(f, self.pair_store, text_parts=1)
+            self.pair_run = c(self.pair.stages["text_1"])
+            fp.prepare(rows, visual_tokens=144, row_len=64)
         self.phrase = self.windows = None
         if "phrase" in parts:
             f = fixed(budget=PHRASE_BUDGET, max_rows=8, max_options=OPTIONS)
@@ -267,6 +276,18 @@ class Engine:
         values = rest.view(-1, 6 + cells)[:len(self.tracks.ids)] if tracked else rest.view(0, 6 + cells)
         return {"p": [p[i, :m] for i, m in enumerate(self.passes[self.budget].n_options)], "share": share, "maps": maps, "vector": vector, "tracks": values,
                 "track_ids": list(self.tracks.ids), "empty": empty_picture(held)}
+
+    @torch.no_grad()
+    def compare(self, gap, rows):
+        """Compare two stored frames in chronological order without another vision pass."""
+        ids = tokens(self.fp.tok, rows)
+        if self.pair.fixed.loaded != ids:
+            self.pair.fixed.load_rows(*ids)
+        for target, k in zip(self.pair_store[0].chunk(2, dim=1), (self.newest - gap, self.newest)):
+            target.copy_(self.store[self._in_ring(k)])
+        step_begin(self.setup.mode, self.device)
+        self.pair_run()
+        return [p for p, _ in self.pair.result()]
 
     # ---- gap jobs ----
 
