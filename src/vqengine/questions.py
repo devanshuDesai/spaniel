@@ -55,20 +55,26 @@ def count_digits(text):
 def readout(row, p, empty=False):
     """One answer for the recorder: the vote, the raw value, and the probability of the raw value.
 
-    The raw value is the best option. A yes/no question compares "yes" with "no" only, and the vote needs 0.6 or more for yes, or 0.4 or
+    The raw value is the best option. Apply any score floor before rounding for display.
+    By default a yes/no question compares "yes" with "no" only, and the vote needs 0.6 or more for yes, or 0.4 or
     less. A row of `yes_no(text, abstain=True)` also has no answer when "cannot tell" is the best option.
     In a choice, the option "cannot tell" gives no vote. No question has an answer on an empty picture, for example of a covered camera."""
     if empty:
         return None, None, None
     i = int(p.argmax())
-    abstain, best = i == row["abstain"], round(float(p[i]), 4)
+    abstain, best = i == row["abstain"], float(p[i])
     if row["type"] == "yes_no":
         yes, no, other = (float(x) for x in p[:3])
         if abstain or yes + no <= 0:
-            return None, None, best
-        return yes_no_vote(yes, other, abstain=row["abstain"] is not None), yes > no, round(max(yes, no) / (yes + no), 4)
+            return None, None, round(best, 4)
+        score = max(yes, no) / (yes + no)
+        if "threshold" in row:
+            vote = (yes > no) if score >= row["threshold"] and yes + no >= 1e-6 else None
+        else:
+            vote = yes_no_vote(yes, other, abstain=row["abstain"] is not None)
+        return vote, yes > no, round(score, 4)
     raw = i if row["type"] == "count" else f"o{i}"
-    return None if abstain else raw, raw, best
+    return None if abstain or best < row.get("threshold", 0) else raw, raw, round(best, 4)
 
 
 def options(row):

@@ -93,10 +93,6 @@ class Answers:
                 changes.extend(self._temporal(k, t, empty, gap, compare, raw))
                 continue
             vote, value, best = readout(row, p, empty)
-            if "threshold" in row and (best is None or best < row["threshold"]):
-                vote = None
-            elif "threshold" in row and row["type"] == "yes_no" and value is not None:
-                vote = value
             if raw:
                 self.raw[k] = self.change(k, t, label(row, value), best).event()
             changes.extend(self._changed(k, self.states[k].update(t, vote), t, best))

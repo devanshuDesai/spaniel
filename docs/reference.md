@@ -76,7 +76,7 @@ spaniel watch docs/media/conveyor.mp4 --mode none --raw \
 | `--heatmap` | Off | Include a [base64 patch map](api.md#locations) on every box and point reading. |
 | `--reconnect` | `0` | Total retry budget for a network URL, 0–1,000. Backoff starts at 250 ms and caps at 15 s. Each retry clears stale answers and temporal evidence. Stdin and files do not reconnect. |
 
-Vote, window, hold and expiry settings apply to frame-level yes/no, count and choice questions. Before/after comparisons keep their own confirmation rules. For mixed sets, flags apply only to compatible questions.
+Vote, window, hold and expiry settings apply to frame-level yes/no, count and choice questions. The filter compares the full score before rounding it for display. A score of `0.59997` can display as `0.6` and still fall below `--threshold 0.6`. Before/after comparisons keep their own confirmation rules. For mixed sets, flags apply only to compatible questions.
 
 ### Choose an output
 

@@ -75,6 +75,21 @@ def test_change_to_unknown_has_no_hold_time():
     assert s.advance(3500) == []                                   # no change to `no` at the old hold end
 
 
+@pytest.mark.parametrize("qtype,initial,other", [("yes_no", True, False), ("count", 2, 1), ("choice", "A", "B")])
+@pytest.mark.parametrize("next_vote", [300, 1000, 1001])
+def test_expiry_and_hold_deadlines_crossed_in_one_tick(qtype, initial, other, next_vote):
+    # Expiry makes the answer unknown at 200. A subsequent vote waits for
+    # the hold to end at 1200. If it has expired by then, it cannot fire.
+    s = AnswerState(qtype, Debounce(votes=1, window_ms=5000, hold_ms=1000, ttl_ms=200))
+    assert s.update(0, initial)[0].new == initial
+    assert s.advance(200)[0].new is None
+    assert not s.update(next_vote, other)
+    changes = s.advance(1500)
+    expected = [] if next_vote <= 1000 else [(1200, other), (next_vote + 200, None)]
+    assert [(tr.t, tr.new) for tr in changes] == expected
+    assert s.stable is None
+
+
 def test_gap_clears_the_votes():
     s = AnswerState("yes_no")
     feed(s, [(0, True), (200, True), (400, True)])

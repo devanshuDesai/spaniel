@@ -148,8 +148,10 @@ class AnswerState:
             hold_end = self._last_change_t + self.d.hold_ms
             if not prev < hold_end <= t:
                 break
-            if ttl_t is not None and ttl_t <= hold_end and self.stable is not UNKNOWN:
-                break                                  # the time limit comes first
+            # An expired vote cannot confirm a new value at the hold deadline,
+            # even when the previous answer has already become unknown.
+            if ttl_t is not None and ttl_t <= hold_end:
+                break
             prev = hold_end
             cand = self._candidate(hold_end)
             if not cand or cand[0] == self.stable:

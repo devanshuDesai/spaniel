@@ -118,6 +118,24 @@ def test_raw_types_thresholds_and_expiry():
     assert all(v.value is None for v in a.raw.values())
 
 
+@pytest.mark.parametrize("kind,winner,expected", [
+    ("yes_no", 0, True), ("yes_no", 1, False), ("count", 1, 1), ("choice", 0, "red")
+])
+@pytest.mark.parametrize("threshold,score,accepted", [
+    (.6, .59997, False), (.6, .6, True), (.60003, .60004, True), (1., .99999, False)
+])
+def test_compare_full_precision_before_rounding_confidence(kind, winner, expected, threshold, score, accepted):
+    options = ("red", "green") if kind == "choice" else ()
+    q = Question("signal", "Signal?", kind, options, threshold=threshold, filter=Filter(votes=1))
+    a = Answers(compile_questions([q]), 200)
+    p = np.zeros({"yes_no": 3, "choice": 2, "count": 10}[kind])
+    p[winner], p[1 - winner] = score, 1 - score
+    changes = a.frame(0, [p], raw=True)
+    assert a.raw["signal"].value == expected
+    assert a.raw["signal"].confidence == round(score, 4)
+    assert bool(changes) is accepted
+
+
 def test_moment_is_a_pulse_with_a_local_evidence_window(tmp_path):
     store = IntervalStore(str(tmp_path / "events"))
     a = Answers(rows(parse_args(["watch", "-", "--moment", "[drop] Box landed", "--output=binary", "--cooldown-ms", "1000"])), 200, store)
