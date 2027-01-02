@@ -40,10 +40,26 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: {python-version: "3.13", cache: pip, cache-dependency-path: pyproject.toml}
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg jq libcurl4-openssl-dev nlohmann-json3-dev libgoogle-gson-java
       - run: pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install -e ".[engine,dev]"
+      - run: pip install -e ".[engine,server,dev]" "openapi-spec-validator>=0.8,<1" "playwright>=1.51,<2" mypy
       - run: python -m pytest -n auto
+      - run: mypy --follow-imports=silent --check-untyped-defs src/spaniel src/vqcore/api.py
+      - uses: actions/setup-node@v6
+        with: {node-version: "24", cache: npm, cache-dependency-path: sdk/typescript/package-lock.json}
+      - run: npm ci --ignore-scripts && npm test
+        working-directory: sdk/typescript
+      - run: CHROME="$(command -v google-chrome)" python tests/studio_smoke.py
+      - name: Check Go, Rust, Java and C++ clients against the local service
+        run: |
+          mkdir -p out
+          (cd sdk/go && go vet ./... && go build -o ../../out/measure-go ./cmd/measure)
+          cargo build --locked --manifest-path sdk/rust/Cargo.toml --example measure
+          javac --release 17 -cp /usr/share/java/gson.jar -d out sdk/java/*.java
+          g++ -std=c++17 -Wall -Wextra sdk/cpp/measure.cpp -o out/measure-cpp $(pkg-config --cflags --libs libcurl)
+          python tests/native_smoke.py out/measure-go sdk/rust/target/debug/examples/measure \
+            "java -cp out:/usr/share/java/gson.jar Measure" out/measure-cpp
       - run: spaniel --help
+      - run: spaniel serve --help
       - run: spaniel models --list
       - run: python examples/replay.py warehouse --output=int

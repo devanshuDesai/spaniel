@@ -11,7 +11,7 @@ python -m venv .venv
 ```
 
 ```bash
-.venv/bin/pip install -e ".[engine,dev]"
+.venv/bin/pip install -e ".[engine,server,dev]" "openapi-spec-validator>=0.8,<1" mypy
 ```
 
 ```bash
@@ -22,7 +22,22 @@ python -m venv .venv
 .venv/bin/ruff check .
 ```
 
-Without the extra `engine`, pytest runs the tests of `vqcore` only and skips the others.
+With only `.[dev]` installed, pytest still exercises the core, configuration, CLI parsing, SDK imports and documentation. Engine-specific tests skip when dependencies are absent.
+
+## Check the public interfaces
+
+Use Node 22.4+ and keep the Python virtual environment active. The service tests need loopback networking. The scripted engine reads pixel colors and exercises the real server. It does not test model accuracy. The optional browser test uses a local Chromium or Chrome with H.264 support. Set `CHROME` to the executable path if it is not called `chromium`.
+
+```bash
+source .venv/bin/activate
+mypy --follow-imports=silent --check-untyped-defs src/spaniel src/vqcore/api.py
+python -m openapi_spec_validator docs/openapi.yaml
+(cd sdk/typescript && npm ci --ignore-scripts && npm test)
+python -m pip install "playwright>=1.51,<2"
+python tests/studio_smoke.py
+```
+
+For an API change, update [the contract](docs/openapi.yaml), [wire examples](docs/api.md) and [affected clients](sdk/README.md) together. Run the [cross-language test](sdk/README.md#check-the-clients-without-models) to compare the results. Keep the default CLI output suitable for an existing Unix pipeline.
 
 ## Before you open a pull request
 

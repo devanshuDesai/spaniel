@@ -29,6 +29,11 @@ The code of this repository has the [Apache License 2.0](../LICENSE). The demo f
 | transformers, timm, tokenizers, safetensors, huggingface_hub, sentencepiece | Apache-2.0 |
 | Pillow | MIT-CMU |
 | protobuf | BSD-3-Clause |
+| aiohttp (optional service) | Apache-2.0 and MIT |
+| TypeScript and @types/node (build only) | Apache-2.0 and MIT respectively |
+| ureq and serde_json (Rust client) | MIT or Apache-2.0 |
+| Gson (Java client) | Apache-2.0 |
+| libcurl and nlohmann/json (C++ client) | [curl license](https://curl.se/docs/copyright.html) and MIT respectively |
 
 - **Two parts are not open source:** the NVIDIA driver, and the CUDA libraries that PyTorch installs. NVIDIA GPUs need them.
 - **`ffmpeg` is a separate program that you install.** Its license is LGPL or GPL. This depends on the build. The project starts it as a command and does not contain it.
@@ -59,4 +64,4 @@ We trimmed, muted, resampled and re-encoded these clips. The animated previews i
 
 [Onboard review](../examples/start.html) references [FORMULA 1’s official YouTube recording](https://www.youtube.com/watch?v=o_g9IyVZNnU) in its original player or by direct link. No race footage is bundled, analyzed by the page or licensed under this project’s terms. [Sharing guidelines](https://www.formula1.com/en/toolbar/guidelines.html). This project is independent of Formula 1 and the FIA.
 
-The previews use Inter. The viewer uses a subset of [Inter](https://github.com/rsms/inter), copyright 2020 The Inter Project Authors, under the [SIL Open Font License 1.1](media/OFL.txt).
+The playground screenshot uses the same warehouse recording, paused at 5.6 seconds before analysis. The previews and viewers use a subset of [Inter](https://github.com/rsms/inter), copyright 2020 The Inter Project Authors, under the [SIL Open Font License 1.1](media/OFL.txt).

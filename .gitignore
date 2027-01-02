@@ -21,3 +21,8 @@ dist/
 !docs/media/warehouse.mp4
 !docs/media/parking.mp4
 !docs/media/conveyor.mp4
+
+# SDK build dependencies
+node_modules/
+.mypy_cache/
+sdk/rust/target/

@@ -105,7 +105,8 @@ def test_reference_covers_every_command_and_flag():
         assert f"`{setting}`" in reference
 
 
-@pytest.mark.parametrize("path", ["README.md", "docs/install.md", "docs/reference.md", "docs/guide.md", "docs/pipes.md", "examples/README.md"])
+@pytest.mark.parametrize("path", ["README.md", "docs/install.md", "docs/reference.md", "docs/guide.md", "docs/pipes.md", "examples/README.md",
+                                  "docs/python.md", "docs/api.md", "examples/studio/README.md"])
 def test_documented_commands_parse(path):
     commands = 0
     for code in re.findall(r"```bash\n(.*?)```", (ROOT / path).read_text(), re.S):

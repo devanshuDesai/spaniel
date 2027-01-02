@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spaniel · Local video playground</title>
+  <link rel="icon" href="/logo.png">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><img width="42" height="42" alt="" src="/logo.png">Spaniel <span>/</span> <small>Playground</small></div>
+  <button id="settings"><i></i><span id="connection">Local engine</span>
+    <svg viewBox="0 0 24 24"><path d="M5 6h6m5 0h3M5 12h2m5 0h7M5 18h6m5 0h3"/><circle cx="14" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg>
+  </button>
+</header>
+<main>
+  <div class="toolbar">
+    <nav aria-label="Video source">
+      <button data-clip="warehouse" aria-pressed="true">Warehouse</button>
+      <button data-clip="parking" aria-pressed="false">Parking lot</button>
+      <button data-clip="conveyor" aria-pressed="false">Conveyor</button>
+    </nav>
+    <button id="load"><svg viewBox="0 0 24 24"><path d="M12 16V3M7 8l5-5 5 5M4 14v6h16v-6"/></svg>Open video</button>
+    <input type="file" accept="video/*" id="file" hidden>
+  </div>
+  <section class="work">
+    <div class="player panel">
+      <div class="visual">
+        <video muted playsinline preload="auto" src="/warehouse.mp4" aria-label="Selected video"></video>
+        <canvas id="overlay" aria-label="Locations from the model"></canvas>
+        <div class="badge" id="badge">Preview</div>
+      </div>
+      <div class="transport">
+        <button id="run" disabled>Run</button>
+        <button id="reset" title="Return to start" aria-label="Return to start"><svg viewBox="0 0 24 24"><path d="M5 4v6h6M5 10a8 8 0 1 1 1 7"/></svg></button>
+        <input type="range" aria-label="Video position" id="seek" step="0.01" min="0" value="0" disabled>
+        <span class="mono" id="clock">0:00 / 0:00</span>
+      </div>
+    </div>
+    <aside class="panel">
+      <div class="line"><h1>Question</h1><span class="mono" id="version">01</span></div>
+      <label>Measure
+        <select id="kind">
+          <option value="count">Count</option>
+          <option value="yes_no">Yes / no</option>
+          <option value="choice">Choice</option>
+          <option value="moment">Moment</option>
+          <option value="boxes">Boxes</option>
+          <option value="points">Points</option>
+          <option value="order">Before / after</option>
+        </select>
+      </label>
+      <label>Prompt<textarea id="prompt" rows="3" maxlength="2048" spellcheck="false"></textarea></label>
+      <label hidden id="options">Labels, separated by commas<input id="choices" type="text"></label>
+      <label hidden id="maps"><input id="heat" type="checkbox"> Show heatmap</label>
+      <p hidden id="hint">Ask about two visible changes using “did … before …?” or “did … after …?”</p>
+      <button id="apply" disabled>Apply change <kbd>⌘ ↵</kbd></button>
+      <div class="readout">
+        <div><label>Frame</label><output id="raw">—</output></div>
+        <div><label id="eventName">Stable</label><output id="stable">—</output></div>
+      </div>
+      <p hidden id="evidence" class="mono" aria-live="polite"></p>
+    </aside>
+  </section>
+  <div id="message" role="status"></div>
+  <section class="log panel">
+    <div class="line"><h2>Measurements</h2><div><span class="mono" id="stats">0 frames</span><button id="download" disabled>Save JSONL ↓</button></div></div>
+    <div id="feed"><p>Press Run to send sampled frames to your local Spaniel engine.</p></div>
+  </section>
+  <footer>Video stays on this machine. Only sampled images go to the local service. <span id="source">warehouse.mp4</span></footer>
+</main>
+<dialog>
+  <h2>Local engine</h2>
+  <p>Start Spaniel with this browser origin allowed.</p>
+  <code id="command"></code>
+  <label>Port<input type="number" min="1" max="65535" id="port" value="8765"></label>
+  <label>Bearer token, if configured<input type="password" autocomplete="off" id="token"></label>
+  <p id="check" role="status">The token stays in this tab.</p>
+  <div class="line"><button id="cancel">Close</button><button id="test">Check connection</button></div>
+</dialog>
+</body>
+</html>
