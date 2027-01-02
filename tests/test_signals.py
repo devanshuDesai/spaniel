@@ -136,6 +136,16 @@ def test_compare_full_precision_before_rounding_confidence(kind, winner, expecte
     assert bool(changes) is accepted
 
 
+@pytest.mark.parametrize("score,expected", [(.59997, None), (.6, True), (.60004, True)])
+def test_moment_vote_uses_unrounded_confidence(score, expected):
+    a = Answers(compile_questions([Question("bell", "A bell moved", "moment", threshold=.6)]), 200)
+    for t in (0, 200, 400, 600):
+        changes = a.frame(t, [None], compare=lambda *_: [np.array([score, 1 - score, 0.])], raw=True)
+    assert a.raw["bell"].confidence == .6
+    assert a.raw["bell"].value is expected
+    assert bool(changes) is (expected is True)
+
+
 def test_moment_is_a_pulse_with_a_local_evidence_window(tmp_path):
     store = IntervalStore(str(tmp_path / "events"))
     a = Answers(rows(parse_args(["watch", "-", "--moment", "[drop] Box landed", "--output=binary", "--cooldown-ms", "1000"])), 200, store)

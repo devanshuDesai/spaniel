@@ -69,6 +69,12 @@ class Server:
         self.at, self.kind, self.model, self.timeout, self.link = at.netloc, kind, model, timeout, None
         self.connect = http.client.HTTPSConnection if at.scheme == "https" else http.client.HTTPConnection
 
+    def close(self):
+        """Release the persistent connection. The next request opens a new one."""
+        if self.link is not None:
+            self.link.close()
+            self.link = None
+
     def post(self, path, body):
         """One connection for all requests, so the time has no new connection in it. A server closes a connection that has no request for some
         time (Flide: 75 seconds). The request then goes out again, one time, on a new connection."""
@@ -86,8 +92,7 @@ class Server:
                 if len(data) > LARGEST:
                     raise http.client.HTTPException(f"{self.at}{path}: the result is too large")
         except (OSError, http.client.HTTPException) as e:
-            self.link.close()                                 # the next request needs a new connection
-            self.link = None
+            self.close()
             if old and isinstance(e, ConnectionError):        # not for a timeout: the server had the request
                 return self.post(path, body)
             raise

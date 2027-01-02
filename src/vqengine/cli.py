@@ -159,7 +159,11 @@ def do_ask(a):
     end = round(time.time() * 1000)
     start = 0 if a.last is None else end - a.last
     verifier = Server(a.second_url, a.second_kind, a.second_model) if a.second_url else None
-    answer = search(a.memory, a.question, a.find, start, end, folder, decision, device, verifier)
+    try:
+        answer = search(a.memory, a.question, a.find, start, end, folder, decision, device, verifier)
+    finally:
+        if verifier is not None:
+            verifier.close()
     for event in answer.get("events", []):
         event.update({"from": when(event["from"]), "to": when(event["to"])})
     print(json.dumps(answer, indent=1))

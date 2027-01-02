@@ -345,6 +345,39 @@ def test_network_retry_emits_gap_and_preserves_one_engine(engine, monkeypatch):
     assert len(engines) == 1 and instance.comparisons == []
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="requires FFmpeg")
+def test_watch_releases_previous_decoder_before_gap_and_reconnect(engine, monkeypatch, tmp_path):
+    import gc
+    import weakref
+
+    import vqengine.watch as driver
+
+    readers, delays = [], []
+    decoder = driver.LiveSource
+
+    def open_source(*args, **kwargs):
+        assert all(reader() is None for reader in readers)
+        camera = decoder(*args, **kwargs)
+        readers.append(weakref.ref(camera))
+        return camera
+
+    monkeypatch.setattr(driver, "LiveSource", open_source)
+    monkeypatch.setattr(driver, "_wait", lambda k, stop: delays.append(k))
+    # A missing file URL exercises reconnects with real FFmpeg and no network.
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        with spaniel.watch((tmp_path / "missing.mp4").as_uri(), "Red?", reconnect=1, raw=True) as stream:
+            assert next(stream).kind == "gap"
+            assert len(readers) == 1 and readers[0]() is None
+            with pytest.raises(driver.SourceFailed):
+                next(stream)
+            assert len(readers) == 2 and delays == [0]
+    finally:
+        if enabled:
+            gc.enable()
+
+
 def test_failed_network_source_respects_reconnect_limit(engine, monkeypatch):
     import vqengine.watch as driver
     calls = []

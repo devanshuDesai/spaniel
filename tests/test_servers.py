@@ -4,6 +4,7 @@ import io
 import json
 import math
 import threading
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -48,10 +49,12 @@ def server():
         def log_message(self, *a):
             pass
 
-    s = HTTPServer(("127.0.0.1", 0), Handler)
-    threading.Thread(target=s.serve_forever, daemon=True).start()
-    yield f"http://127.0.0.1:{s.server_port}", seen
-    s.shutdown()
+    with HTTPServer(("127.0.0.1", 0), Handler) as s:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        try:
+            yield f"http://127.0.0.1:{s.server_port}", seen
+        finally:
+            s.shutdown()
 
 
 def test_the_question_has_no_part_of_our_prompt():
@@ -63,7 +66,8 @@ def test_the_question_has_no_part_of_our_prompt():
 @pytest.mark.parametrize("kind", ["images", "media"])
 def test_a_decision_model_gets_one_request_for_all_questions(server, kind):
     url, seen = server
-    p = Server(url, kind, "m").ask(Image.new("RGB", (64, 32), "red"), ROWS)
+    with closing(Server(url, kind, "m")) as client:
+        p = client.ask(Image.new("RGB", (64, 32), "red"), ROWS)
     assert len(seen) == 1 and p[0] == [0.9, pytest.approx(0.1), 0.0] and p[1] == [0.1, 0.7, 0.1] and len(p[2]) == 10 and p[2][1] == 0.7
     body = seen[0][1]
     data = body["images"][0] if kind == "images" else body["media"][0]["data"].split(",")[1]
@@ -74,7 +78,8 @@ def test_a_decision_model_gets_one_request_for_all_questions(server, kind):
 @pytest.mark.parametrize("kind, path", [("chat", "/api/chat"), ("openai", "/v1/chat/completions")])
 def test_a_chat_model_gets_one_request_for_each_question(server, kind, path):
     url, seen = server
-    p = Server(url, kind, "m").ask(Image.new("RGB", (64, 32)), ROWS)
+    with closing(Server(url, kind, "m")) as client:
+        p = client.ask(Image.new("RGB", (64, 32)), ROWS)
     assert [x for x, _ in seen] == [path] * 3
     assert p[0] == [pytest.approx(0.25), pytest.approx(0.75), 0.0]
 
@@ -84,8 +89,34 @@ def test_a_first_token_that_is_no_option_gives_no_preference():
 
 
 def test_an_error_of_the_server_is_an_error_here(server):
-    with pytest.raises(RuntimeError, match="500"):
-        Server(server[0], "images", "broken").ask(Image.new("RGB", (64, 32)), ROWS)
+    with closing(Server(server[0], "images", "broken")) as client, pytest.raises(RuntimeError, match="500"):
+        client.ask(Image.new("RGB", (64, 32)), ROWS)
+
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_ask_releases_its_optional_verifier(tmp_path, monkeypatch, server, fails):
+    from vqengine import cli, recall
+
+    (tmp_path / cli.PICTURES).touch()
+    monkeypatch.setattr(cli, "models_and_device", lambda _: (tmp_path, "cpu", "test"))
+    connections = []
+
+    def search(*args):
+        verifier = args[-1]
+        verifier.ask(Image.new("RGB", (64, 32)), ROWS)
+        connections.append(verifier.link)
+        if fails:
+            raise RuntimeError("interrupted search")
+        return {"events": []}
+
+    monkeypatch.setattr(recall, "search", search)
+    args = cli.parse_args(["ask", str(tmp_path), "Is it red?", "--second-url", server[0]])
+    if fails:
+        with pytest.raises(RuntimeError, match="interrupted search"):
+            cli.do_ask(args)
+    else:
+        cli.do_ask(args)
+    assert len(connections) == 1 and connections[0].sock is None
 
 
 def closing_server(answers):
@@ -187,13 +218,15 @@ def test_a_server_that_sends_slowly_does_not_hold_the_engine():
         def log_message(self, *a):
             pass
 
-    s = HTTPServer(("127.0.0.1", 0), Slow)
-    threading.Thread(target=s.serve_forever, daemon=True).start()
-    start = time.monotonic()
-    with pytest.raises(TimeoutError, match="no complete result"):
-        Server(f"http://127.0.0.1:{s.server_port}", "media", "m", timeout=0.2).post("/", {})
-    assert time.monotonic() - start < 1
-    s.shutdown()
+    with HTTPServer(("127.0.0.1", 0), Slow) as s:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        try:
+            start = time.monotonic()
+            with pytest.raises(TimeoutError, match="no complete result"):
+                Server(f"http://127.0.0.1:{s.server_port}", "media", "m", timeout=0.2).post("/", {})
+            assert time.monotonic() - start < 1
+        finally:
+            s.shutdown()
 
 
 def test_the_second_model_needs_questions_about_the_past(tmp_path):

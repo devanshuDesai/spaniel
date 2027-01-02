@@ -148,6 +148,9 @@ def batches(video, questions, setup, settings=Settings(), memory=None, frames=No
                 finally:
                     source.close()
                     counts.dropped += source.dropped
+                    # Release the old reader's pinned buffers before yielding a
+                    # gap, waiting for backoff or constructing the next reader.
+                    del source
                 if not stop.asked:
                     yield session.disconnect(max((session.last or 0) + 1, round(time.time() * 1000)))
                     _wait(counts.reconnects, stop)
