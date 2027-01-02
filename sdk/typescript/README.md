@@ -102,4 +102,4 @@ Use the `@spaniel/client` entry point with a bundler or import `dist/index.js` a
 
 ## Verify
 
-Run `npm test` in this directory with FFmpeg on PATH and the Python environment for `.[engine,server]` active. The tests start a temporary loopback service with a scripted engine. No weights or API credentials are needed.
+Run `npm test` in this directory with FFmpeg on PATH and the Python environment for `.[engine,server]` active. The tests check the built types from a browser project without Node globals, then start a temporary loopback service with a scripted engine. No weights or API credentials are needed.

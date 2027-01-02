@@ -1,3 +1,5 @@
+/// <reference lib="esnext.disposable" preserve="true" />
+
 import { Disconnected, Socket } from "./socket.js";
 import {
   SpanielError, type ClientOptions, type ConnectOptions, type FrameOptions, type Health,

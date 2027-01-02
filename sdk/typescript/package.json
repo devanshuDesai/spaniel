@@ -24,7 +24,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test test/*.test.mjs",
+    "test": "npm run build && tsc -p test && node --test test/*.test.mjs",
     "studio": "npm run build && node ../../examples/studio/server.mjs"
   },
   "devDependencies": {
