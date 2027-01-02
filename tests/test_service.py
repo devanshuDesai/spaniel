@@ -129,6 +129,10 @@ def test_websocket_single_writer_resume_and_end():
             assert len(engine.readings) == 1
             await resumed.send_json({"op": "questions", **BLUE})
             assert (await resumed.receive_json())["version"] == 2
+            await resumed.send_json({"op": "refresh"})
+            current = await resumed.receive_json()
+            assert current["kind"] == "ready" and current["next_seq"] == 1 and current["version"] == 2
+            assert current["questions"][0]["text"] == "Is it blue?"
             await resumed.send_json({**data, "time_ms": 250, "seq": 1})
             assert (await resumed.receive_json())["answers"]["signal"]["value"] is False
             await resumed.send_json({"op": "end"})
@@ -282,6 +286,81 @@ def test_light_python_client_over_real_http(monkeypatch):
             assert stream.close().kind == "end"
         await asyncio.to_thread(caller)
     scenario(run, token="test-token")
+
+
+@pytest.mark.parametrize("action", ["retry", "refresh", "gap", "edit"])
+def test_remote_recovers_after_all_replies_to_a_frame_are_lost(monkeypatch, action):
+    from spaniel import Remote, RemoteError
+
+    async def run(http, engine):
+        def caller():
+            remote = Remote(port=http.port, frame_retries=0)
+            with remote.connect("Is it red?") as stream:
+                request = remote._request
+
+                def lose_once(*args):
+                    request(*args)
+                    monkeypatch.setattr(remote, "_request", request)
+                    raise OSError("lost frame reply")
+
+                monkeypatch.setattr(remote, "_request", lose_once)
+                with pytest.raises(OSError, match="lost frame"):
+                    stream.send(picture(), time_ms=0)
+                assert stream.next_seq == 0
+                with pytest.raises(RemoteError) as error:
+                    stream.send(picture(0), time_ms=200)
+                assert error.value.code == "sequence_conflict"
+                if action == "retry":
+                    assert stream.send(picture(), time_ms=0).seq == 0
+                elif action == "refresh":
+                    stream.refresh()
+                elif action == "gap":
+                    assert stream.disconnect().seq == 1
+                else:
+                    assert stream.update("q1", "Is it blue?").seq == 1
+                assert stream.next_seq == 1
+                assert stream.send(picture(), time_ms=200).seq == 1
+                last = stream.send(picture(), time_ms=400)
+                assert bool(last.changes) == (action in ("refresh", "retry"))
+            with pytest.raises(RuntimeError, match="closed"):
+                stream.refresh()
+        await asyncio.to_thread(caller)
+        assert len(engine.readings) == 3
+    scenario(run)
+
+
+def test_remote_refresh_after_unacknowledged_edit(monkeypatch):
+    from spaniel import Filter, Question, Remote, RemoteError
+
+    async def run(http, engine):
+        def caller():
+            remote = Remote(port=http.port)
+            with remote.connect("Is it red?") as stream:
+                stream.send(picture(), time_ms=0)
+                request = remote._request
+                replacement = Question("color", "Is it blue?", filter=Filter(votes=1))
+
+                def lose_once(*args):
+                    request(*args)
+                    monkeypatch.setattr(remote, "_request", request)
+                    raise OSError("lost edit reply")
+
+                monkeypatch.setattr(remote, "_request", lose_once)
+                with pytest.raises(OSError):
+                    stream.replace([*stream.questions, replacement])
+                assert stream.version == 1 and len(stream.questions) == 1
+                for operation in (lambda: stream.send(picture(), time_ms=200), stream.disconnect):
+                    with pytest.raises(RemoteError) as error:
+                        operation()
+                    assert error.value.code == "version_conflict"
+                stream.refresh()
+                assert stream.version == 2 and stream.next_seq == 1 and stream.questions[-1] == replacement
+                second = stream.send(picture(), time_ms=200)
+                assert second.answers["color"].value is False
+                assert stream.send(picture(), time_ms=400).changes[0].id == "q1"
+        await asyncio.to_thread(caller)
+        assert len(engine.readings) == 3
+    scenario(run)
 
 
 def test_openapi_matches_all_six_types_and_responses():

@@ -17,7 +17,10 @@ classifiers = [
 [project.optional-dependencies]
 server = ["aiohttp>=3.12,<4"]
 engine = ["torch>=2.13", "torchvision", "transformers>=5.27,<6", "timm>=1.0", "pillow>=12", "huggingface_hub>=2", "sentencepiece>=0.2", "protobuf>=5"]
-dev = ["msgpack>=1", "pytest>=9", "pytest-xdist>=3", "ruff>=0.14"]
+dev = [
+  "msgpack>=1", "pytest>=9", "pytest-xdist>=3", "ruff>=0.14",
+  "aiohttp>=3.12,<4", "jsonschema>=4.18", "PyYAML>=6", "openapi-spec-validator>=0.8,<1",
+]
 
 [project.scripts]
 spaniel = "vqengine.cli:main"

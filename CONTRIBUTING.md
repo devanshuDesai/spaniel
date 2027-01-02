@@ -11,7 +11,7 @@ python -m venv .venv
 ```
 
 ```bash
-.venv/bin/pip install -e ".[engine,server,dev]" "openapi-spec-validator>=0.8,<1" mypy
+.venv/bin/pip install -e ".[engine,server,dev]" mypy
 ```
 
 ```bash
@@ -22,7 +22,7 @@ python -m venv .venv
 .venv/bin/ruff check .
 ```
 
-With only `.[dev]` installed, pytest still exercises the core, configuration, CLI parsing, SDK imports and documentation. Engine-specific tests skip when dependencies are absent.
+With only `.[dev]` installed, pytest still exercises the core, configuration, CLI parsing, SDK imports and documentation. Install `.[engine,dev]` to run the service tests too. The development extra includes the server and OpenAPI test dependencies. The engine CI job requires the full service suite, including the walkthrough that uses Bash, curl, jq and FFmpeg.
 
 ## Check the public interfaces
 

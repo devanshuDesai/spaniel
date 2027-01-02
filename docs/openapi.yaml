@@ -128,6 +128,11 @@ paths:
     post:
       operationId: resetTimeline
       summary: Clear stable answers, votes and temporal evidence after a discontinuity
+      parameters:
+        - name: version
+          in: query
+          description: Reject the reset if the prompt version changed.
+          schema: { $ref: '#/components/schemas/Version' }
       responses:
         '200': { $ref: '#/components/responses/Success' }
         default: { $ref: '#/components/responses/Failure' }

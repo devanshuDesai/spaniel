@@ -25,7 +25,9 @@ def _image(frame):
         try:
             with Image.open(BytesIO(frame), formats=("JPEG", "PNG")) as image:
                 _check(*image.size)
-                if getattr(image, "is_animated", False):
+                # Some cameras store depth or a second view alongside a primary JPEG.
+                # Pillow exposes those pictures as an MPO sequence, initially at frame 0.
+                if image.format != "MPO" and getattr(image, "is_animated", False):
                     raise ValueError("send one still frame per call")
                 return ImageOps.exif_transpose(image).convert("RGB")
         except (OSError, SyntaxError, Image.DecompressionBombError, OverflowError) as exc:

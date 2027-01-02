@@ -5,19 +5,24 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
-from typing import Any, Literal, Self, TypeVar, Unpack, overload
+from typing import Any, Generic, Literal, Self, TypeVar, Unpack, overload
 
 from spaniel.client import Client, FrameStream, Item, Options, Pathish, Questions, Watch
 from vqcore.api import Counts, Event, Question, Result
 
 T = TypeVar("T")
+End = TypeVar("End")
 
 
-class _Worker:
+class _Worker(Generic[End]):
     def __init__(self) -> None:
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="spaniel-stream")
-        self._closed = False
+        self._closing: asyncio.Future[End] | None = None
         self._busy = False
+
+    @property
+    def _closed(self) -> bool:
+        return self._closing is not None
 
     async def _call(self, func: Callable[..., T], *args: Any, **kwargs: Any) -> T:
         if self._closed:
@@ -27,17 +32,26 @@ class _Worker:
         self._busy = True
         try:
             return await asyncio.get_running_loop().run_in_executor(self._pool, partial(func, *args, **kwargs))
+        except asyncio.CancelledError:
+            # A running worker may have committed a change the caller will never see.
+            # Queue cleanup behind it before allowing any more operations.
+            await self.aclose()
+            raise
         finally:
             self._busy = False
 
-    async def _finish(self, func: Callable[[], T]) -> T:
-        self._closed = True
-        end = asyncio.get_running_loop().run_in_executor(self._pool, func)
-        self._pool.shutdown(wait=False)
-        return await asyncio.shield(end)
+    def _close(self) -> End:
+        raise NotImplementedError
+
+    async def aclose(self) -> End:
+        """Every waiter observes the same cleanup, even if another waiter was cancelled."""
+        if self._closing is None:
+            self._closing = asyncio.get_running_loop().run_in_executor(self._pool, self._close)
+            self._pool.shutdown(wait=False)
+        return await asyncio.shield(self._closing)
 
 
-class AsyncWatch(_Worker, AsyncIterator[Item]):
+class AsyncWatch(_Worker[None], AsyncIterator[Item]):
     """Use async with when breaking early. Each next call pulls exactly one output."""
 
     def __init__(self, stream: Watch[Item]):
@@ -65,9 +79,6 @@ class AsyncWatch(_Worker, AsyncIterator[Item]):
             raise RuntimeError("await the previous operation first")
         try:
             item = await self._call(next, self._watch, None)
-        except asyncio.CancelledError:
-            await self.aclose()
-            raise
         except Exception:
             await self.aclose()
             raise
@@ -92,17 +103,19 @@ class AsyncWatch(_Worker, AsyncIterator[Item]):
     async def aclose(self) -> None:
         if not self._closed:
             self._watch.stop()
-            await self._finish(self._watch.close)
+        await super().aclose()
+
+    def _close(self) -> None:
+        self._watch.close()
 
 
-class AsyncFrameStream(_Worker):
+class AsyncFrameStream(_Worker[Result | None]):
     """Use async with client.connect(...) to start and release a manual image stream."""
 
     def __init__(self, client: Client, questions: Questions, memory: Pathish | None):
         super().__init__()
         self._start = partial(client.connect, questions, memory=memory)
         self._stream: FrameStream | None = None
-        self._end: Result | None = None
 
     async def __aenter__(self) -> Self:
         if self._closed or self._stream is not None:
@@ -146,11 +159,9 @@ class AsyncFrameStream(_Worker):
     async def disconnect(self) -> Result:
         return await self._call(self._active().disconnect)
 
-    async def aclose(self) -> Result | None:
-        if not self._closed:
-            # Resolve _stream inside the worker. Cancellation can race model startup.
-            self._end = await self._finish(lambda: self._stream.close() if self._stream else None)
-        return self._end
+    def _close(self) -> Result | None:
+        # Resolve _stream inside the worker. Cancellation can race model startup.
+        return self._stream.close() if self._stream else None
 
 
 class AsyncClient:

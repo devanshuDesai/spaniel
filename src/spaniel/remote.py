@@ -110,19 +110,29 @@ class RemoteStream(_Editable[Result]):
             self.next_seq = result.seq + 1
             return result
 
+    def refresh(self) -> None:
+        """Adopt the server's questions, version and sequence. Skips any unacknowledged result."""
+        with self._lock:
+            self._check()
+            data = self._remote._request("GET", self._path)
+            questions = tuple(Question.from_dict(q) for q in data["questions"])
+            self._questions, self.version, self.next_seq = questions, data["version"], data["next_seq"]
+
     def replace(self, questions: Questions) -> Result:
         with self._lock:
             self._check()
             new = normalize(questions)
             payload = {**_spec(new), "version": self.version}
             result = Result.from_dict(self._remote._request("PUT", self._path + "/questions", payload))
-            self._questions, self.version = new, result.version
+            self._questions, self.version, self.next_seq = new, result.version, result.seq
             return result
 
     def disconnect(self) -> Result:
         with self._lock:
             self._check()
-            return Result.from_dict(self._remote._request("POST", self._path + "/gap"))
+            result = Result.from_dict(self._remote._request("POST", f"{self._path}/gap?version={self.version}"))
+            self.next_seq = result.seq
+            return result
 
     def close(self) -> Result:
         with self._lock:

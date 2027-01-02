@@ -120,7 +120,9 @@ async def main():
 asyncio.run(main())
 ```
 
-An async watch runs the blocking decoder and memory writer on a worker thread. Await `stream.add(question)`, `stream.update(id, text)`, `stream.remove(id)` or `stream.replace(questions)`. For an async manual loop use `async with client.connect(questions) as stream` and `await stream.send(image, time_ms=t)`. Await each operation before sending another. Cancellation requests a graceful stop. A running model call finishes before cleanup.
+An async watch runs the blocking decoder and memory writer on a worker thread. Await `stream.add(question)`, `stream.update(id, text)`, `stream.remove(id)` or `stream.replace(questions)`. For an async manual loop use `async with client.connect(questions) as stream` and `await stream.send(image, time_ms=t)`. Await each manual operation before sending another.
+
+Cancelling a watch read or a manual operation closes that stream. A running model call can still finish and record a result before cleanup. Open a new stream to continue. If cleanup itself is interrupted, `await stream.aclose()` again to wait for the same cleanup and retrieve the manual stream’s final result.
 
 ## Record and query
 
@@ -159,3 +161,5 @@ with client.connect("Is anyone wearing an orange vest?") as stream:
 ```
 
 `Remote(port=8765, token=None, timeout=120, frame_retries=2)` uses HTTP on loopback and reads `SPANIEL_TOKEN` by default. `RemoteError` exposes `status`, `code` and `details`. A lost frame reply triggers up to two automatic retries with identical bytes and timestamps. Set `frame_retries` from 0 to 8. Transport failures can still raise `OSError` or `http.client.HTTPException`. See [clocks and retries](api.md#clocks-and-retries).
+
+If an edit reply is lost, call `stream.refresh()` and inspect `stream.questions`, `stream.version` and `stream.next_seq` before retrying. Refresh preserves votes on unchanged questions. For a missing frame result, repeat the same `send` first. Refresh advances past an accepted frame without returning its changes.

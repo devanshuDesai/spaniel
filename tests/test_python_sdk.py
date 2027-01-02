@@ -283,6 +283,22 @@ def test_still_photo_casts_only_one_vote_and_no_motion(engine, tmp_path, ext, fm
     assert len(instance.readings) == 2 and not instance.comparisons
 
 
+def test_multi_picture_jpeg_uses_primary_image_and_animated_png_is_rejected(engine, tmp_path):
+    from PIL import Image
+
+    a, b = Image.new("RGB", (20, 16), "red"), Image.new("RGB", (20, 16), "blue")
+    photo, animation = tmp_path / "camera.jpg", tmp_path / "animation.png"
+    a.save(photo, format="MPO", save_all=True, append_images=[b])
+    a.save(animation, format="PNG", save_all=True, append_images=[b])
+    with Image.open(photo) as image:
+        assert image.format == "MPO" and image.n_frames == 2
+    with spaniel.Client() as client:
+        frame, = client.watch(photo, "Red?", raw=True)
+        assert frame.answers["q1"].value is True
+        with pytest.raises(ValueError, match="one still frame"):
+            list(client.watch(animation, "Red?"))
+
+
 def test_network_retry_emits_gap_and_preserves_one_engine(engine, monkeypatch):
     import torch
 
@@ -367,6 +383,92 @@ def test_async_frames_keep_memory_on_one_thread(engine, tmp_path):
             async with client.connect("Open?", memory=tmp_path):
                 pass  # the previous stream released the writer lock
         assert spaniel.history(tmp_path)[0].end_cause == "config_changed"
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("operation", ["send", "replace"])
+def test_cancelled_manual_operation_ends_stream(engine, tmp_path, monkeypatch, operation):
+    import asyncio
+    import threading
+
+    instance, _, picture = engine
+    entered, release = threading.Event(), threading.Event()
+
+    async def run():
+        async with spaniel.AsyncClient(settings=Settings(picture_memory=False)) as client:
+            async with client.connect("Red?", memory=tmp_path) as stream:
+                for t in (0, 200):
+                    await stream.send(picture(), time_ms=t)
+                target, name = (instance, "frame") if operation == "send" else (stream._stream, "replace")
+                original = getattr(target, name)
+
+                def blocked(*args, **kwargs):
+                    entered.set()
+                    assert release.wait(5)
+                    return original(*args, **kwargs)
+
+                monkeypatch.setattr(target, name, blocked)
+                task = asyncio.create_task(stream.send(picture(), time_ms=400) if operation == "send" else stream.replace("Blue?"))
+                try:
+                    assert await asyncio.to_thread(entered.wait, 5)
+                    task.cancel()
+                finally:
+                    release.set()
+                with pytest.raises(asyncio.CancelledError):
+                    await asyncio.wait_for(task, 5)
+                with pytest.raises(RuntimeError, match="closed"):
+                    await stream.send(picture(), time_ms=600)
+                end = await stream.aclose()
+                assert end.kind == "end" and end.seq == (3 if operation == "send" else 2)
+                assert end.version == (1 if operation == "send" else 2)
+            async with client.connect("Open?", memory=tmp_path):
+                pass
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_interrupted_async_close_can_be_awaited_again(engine, tmp_path, monkeypatch, manual):
+    import asyncio
+    import threading
+
+    _, _, picture = engine
+    entered, release = threading.Event(), threading.Event()
+    calls = []
+
+    async def run():
+        async with spaniel.AsyncClient(settings=Settings(picture_memory=False)) as client:
+            stream = client.connect("Did red turn on before blue turned off?", memory=tmp_path) if manual else client.watch("-", "Red?")
+            async with stream:
+                if manual:
+                    await stream.send(picture(), time_ms=0)
+                inner = stream._stream if manual else stream._watch
+                close = inner.close
+
+                def blocked():
+                    calls.append(True)
+                    entered.set()
+                    assert release.wait(5)
+                    return close()
+
+                monkeypatch.setattr(inner, "close", blocked)
+                first = asyncio.create_task(stream.aclose())
+                try:
+                    assert await asyncio.to_thread(entered.wait, 5)
+                    first.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await first
+                    second = asyncio.create_task(stream.aclose())
+                    await asyncio.sleep(0)
+                    assert not second.done()
+                finally:
+                    release.set()
+                end = await asyncio.wait_for(second, 5)
+                if manual:
+                    assert end.kind == "end" and end.changes[0].evidence["reason"] == "insufficient_evidence"
+                assert await stream.aclose() is end
+            assert len(calls) == 1
+            async with client.connect("Open?", memory=tmp_path):
+                pass
     asyncio.run(run())
 
 

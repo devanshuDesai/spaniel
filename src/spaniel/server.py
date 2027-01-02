@@ -238,7 +238,7 @@ class Service:
             fields(data, "questions", "version")
             command = {"op": "questions", **data}
         elif request.path.endswith("/gap"):
-            command = {"op": "gap"}
+            command = {"op": "gap", **_frame_parameters(request.query)}
         else:
             if request.content_type not in ("image/jpeg", "image/png"):
                 raise Problem(415, "content_type", "send image/jpeg or image/png")
@@ -262,7 +262,11 @@ class Service:
                         cmd = parse(message.data)
                         if cmd.get("op") != "frame" and len(message.data) > MAX_JSON:
                             raise Problem(413, "too_large", "control message too large")
-                        reply = await self.command(sid, cmd, socket=ws)
+                        if cmd.get("op") == "refresh":
+                            fields(cmd, "op")
+                            reply = {"kind": "ready", **self.describe(sid, self.get(sid, socket=ws))}
+                        else:
+                            reply = await self.command(sid, cmd, socket=ws)
                     else:
                         break
                 except Exception as exc:

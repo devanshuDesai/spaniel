@@ -57,7 +57,7 @@ Paths below follow `/v1/streams`. Use `Content-Type: application/json` for quest
 | `GET /v1/streams/{id}` | None | Current configuration and next frame number |
 | `POST /v1/streams/{id}/frames` | JPEG or PNG body, optional `seq`, `time_ms`, `version` and `gap` query parameters | A frame result |
 | `PUT /v1/streams/{id}/questions` | Entire `questions` array in an object, optional `version` | An update result with any retired answers |
-| `POST /v1/streams/{id}/gap` | None | A gap result that clears all votes, known values and temporal evidence |
+| `POST /v1/streams/{id}/gap` | Optional `version` query parameter | A gap result that clears votes, known values and partial comparisons |
 | `DELETE /v1/streams/{id}` | None | An end result, including unresolved before/after verdicts |
 
 Wait for a response before sending the next request on that stream. Another active writer gets `409 busy`. A stream expires after `--idle-seconds` of inactivity, 60 seconds by default. Reading metadata does not keep it alive. Explicitly close the stream to collect the final verdict.
@@ -69,7 +69,13 @@ Wait for a response before sending the next request on that stream. Another acti
 - The Python HTTP and TypeScript clients automatically retry a frame up to twice after a transport failure. Configure `frame_retries` in Python or `frameRetries` in TypeScript from 0 to 8. They retain one in-flight frame, back off from 100 ms to one second and never replay an edit or create a replacement stream automatically.
 - A missed sample can hide an event. Use `gap=true` on the next frame to clear partial comparisons. A delay greater than 2.5 sample periods does this automatically. To invalidate stable answers and restart before/after questions as well, post to `/gap`. A reset retains the clock, prompt version and frame counter.
 - Gaps, blank frames and reconnects preserve a moment’s cooldown. After an interruption, a moment that already fired needs two new consecutive negative comparisons before it can fire again.
-- Pass the current `version` to reject stale writes. A valid change increments the version, leaving unchanged questions intact. A failed edit keeps the previous set. If an edit reply is lost, read the stream metadata before deciding whether to apply it again.
+- Pass the current `version` to reject stale frames, edits and resets. A change increments the version, leaving unchanged questions intact. A rejected edit keeps the previous set.
+
+**When a reply goes missing**, first decide whether you need the original result.
+
+1. For a frame, retry the identical call to recover the cached result. Do this before editing, resetting or advancing the sequence.
+2. For an edit, read `GET /v1/streams/{id}` or send `{"op":"refresh"}` over the attached WebSocket. Compare the returned `questions` with the intended change before deciding whether to edit again.
+3. To move on, adopt `questions`, `version` and `next_seq` together. In the Python and TypeScript clients, call `stream.refresh()`. If `next_seq` advanced, the server accepted a frame. Move the capture clock forward too. Refresh preserves server-side history but skips any unacknowledged result, including its changes.
 
 ## Questions
 
@@ -137,11 +143,11 @@ Use the same bearer header for the upgrade. Browsers can offer `["spaniel.v1", "
 
 Send a complete JPEG or PNG in a binary message to use the server clock and sequence numbers. For replay or supplied timestamps, send a JSON text message with `op: "frame"`, base64 `data` and optional `seq`, `time_ms`, `gap` and `version`. Wait for the result before the next message. Use `op: "questions"` with `questions` and optional `version` to edit, `op: "gap"` to reset and `op: "end"` to receive the final result and close.
 
-A disconnected socket leaves the session available until the idle timeout. Reattach to the same path, check `next_seq` and retry the most recent unacknowledged frame with its original sequence. A service restart releases all streams.
+A disconnected socket leaves the session available until the idle timeout. Reattach to the same path, check `next_seq` and retry the most recent unacknowledged frame with its original sequence. On an open socket, `{"op":"refresh"}` returns a fresh `ready` message without modifying the stream. A service restart releases all streams.
 
 ## Limits and errors
 
-Errors have `{"error":{"code":"…","message":"…"}}` on both transports. Sequence and version conflicts include `next_seq` or `version`. Frames must fit in 4 MiB encoded, 16,777,216 decoded pixels and 16,384 pixels per side. Use a single still image per message. Keep HTTP question bodies under 128 KiB.
+Errors have `{"error":{"code":"…","message":"…"}}` on both transports. Sequence and version conflicts include `next_seq` or `version`. Frames must fit in 4 MiB encoded, 16,777,216 decoded pixels and 16,384 pixels per side. Use a single still image per message. Spaniel reads the primary view of a multi-picture JPEG (MPO) and rejects animated PNGs. Keep HTTP question bodies under 128 KiB.
 
 | HTTP | Action |
 | --- | --- |
