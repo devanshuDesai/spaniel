@@ -104,7 +104,8 @@ def test_ask_releases_its_optional_verifier(tmp_path, monkeypatch, server, fails
     def search(*args):
         verifier = args[-1]
         verifier.ask(Image.new("RGB", (64, 32)), ROWS)
-        connections.append(verifier.link)
+        assert verifier.link.sock is not None
+        connections.append((verifier, verifier.link))
         if fails:
             raise RuntimeError("interrupted search")
         return {"events": []}
@@ -116,7 +117,9 @@ def test_ask_releases_its_optional_verifier(tmp_path, monkeypatch, server, fails
             cli.do_ask(args)
     else:
         cli.do_ask(args)
-    assert len(connections) == 1 and connections[0].sock is None
+    (verifier, link), = connections
+    with closing(link):
+        assert verifier.link is None and link.sock is None
 
 
 def closing_server(answers):

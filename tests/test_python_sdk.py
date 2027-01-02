@@ -346,32 +346,48 @@ def test_network_retry_emits_gap_and_preserves_one_engine(engine, monkeypatch):
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="requires FFmpeg")
-def test_watch_releases_previous_decoder_before_gap_and_reconnect(engine, monkeypatch, tmp_path):
+@pytest.mark.parametrize("has_frames", [False, True])
+def test_watch_releases_previous_decoder_before_gap_and_reconnect(engine, monkeypatch, tmp_path, has_frames):
     import gc
     import weakref
 
     import vqengine.watch as driver
 
-    readers, delays = [], []
+    # File URLs exercise reconnects with real FFmpeg, both on failure and after inference.
+    video = tmp_path / "camera.mp4"
+    if has_frames:
+        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=red:s=320x240:r=5:d=0.8",
+                        "-c:v", "mpeg4", "-bf", "0", str(video)], check=True)
+    readers, buffers, delays = [], [], []
     decoder = driver.LiveSource
 
     def open_source(*args, **kwargs):
         assert all(reader() is None for reader in readers)
+        assert all(buffer() is None for buffer in buffers)
         camera = decoder(*args, **kwargs)
         readers.append(weakref.ref(camera))
+        buffers.extend(weakref.ref(tensor) for tensor in camera.memory)
         return camera
 
     monkeypatch.setattr(driver, "LiveSource", open_source)
     monkeypatch.setattr(driver, "_wait", lambda k, stop: delays.append(k))
-    # A missing file URL exercises reconnects with real FFmpeg and no network.
     enabled = gc.isenabled()
     gc.disable()
     try:
-        with spaniel.watch((tmp_path / "missing.mp4").as_uri(), "Red?", reconnect=1, raw=True) as stream:
-            assert next(stream).kind == "gap"
+        with spaniel.watch(video.as_uri(), "Red?", reconnect=1, raw=True) as stream:
+            packet = next(stream)
+            if has_frames:
+                assert packet.kind == "frame" and packet.answers["q1"].value is True
+                while packet.kind == "frame":
+                    packet = next(stream)
+            assert packet.kind == "gap"
             assert len(readers) == 1 and readers[0]() is None
-            with pytest.raises(driver.SourceFailed):
-                next(stream)
+            assert buffers and all(buffer() is None for buffer in buffers)
+            if has_frames:
+                assert next(stream).kind == "frame"
+            else:
+                with pytest.raises(driver.SourceFailed):
+                    next(stream)
             assert len(readers) == 2 and delays == [0]
     finally:
         if enabled:
