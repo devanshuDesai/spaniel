@@ -141,4 +141,21 @@ Line crossing can come later than first movement. Three votes at 5 FPS already s
 - The engine warms up before consuming input. A live producer may buffer or time out. For a live RTSP source, prefer the direct URL so the decoder connects after warmup.
 - Spaniel paces a piped recording in real time. It can drop frames if inference or a downstream consumer falls behind. The summary on stderr includes drop counts.
 - For multiple measurements, use `spaniel watch - --questions-file examples/questions.txt` and [edit the file while it runs](guide.md#change-questions-while-watching). Numeric output accepts one question of the selected type. A mismatched edit leaves the last valid question active.
-- Use `set -o pipefail` in Bash to surface upstream errors. A camera disconnect ends the run. Decide when to reconnect in the program that launches the pipeline.
+- Use `set -o pipefail` in Bash to surface upstream errors. For a direct camera URL add `--reconnect 3`. It clears stale signals and retries with bounded backoff. If the camera comes through a pipe, restart the producer and consumer together.
+
+## Inspect each sample
+
+With `jq` installed, follow the same ID while editing the count question in [questions.json](../examples/questions.json).
+
+```bash
+spaniel watch docs/media/warehouse.mp4 --mode none --questions-file examples/questions.json --raw |
+  jq --unbuffered -c 'select(.kind == "frame") | {t: .time_ms, count: .answers.crew.value, version}'
+```
+
+For a low-volume signal use a moment as a pulse. A new crossing prints one line. A quiet frame prints nothing.
+
+```bash
+cat docs/media/warehouse.mp4 |
+  spaniel watch - --mode none --moment "A worker crossed the tape" --output=binary |
+  while read -r pulse; do printf 'Review this crossing\n'; done
+```

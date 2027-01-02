@@ -16,9 +16,13 @@ flowchart LR
   Q[question about the past] --> G --> R[answer with times]
 ```
 
-## The two packages
+## The packages
 
 `vqcore` has the rules and the stores. It uses the standard library and numpy, so its tests need no GPU. `vqengine` has the models. It imports `vqcore`, and `benchmarks` and `evals` import both. No import goes in the other direction. `tests/test_watch.py` checks this.
+
+`spaniel` is the [public Python API](python.md). Importing the package, reading intervals and using the HTTP client work without PyTorch. A local `Client` loads one model set lazily. The optional service runs its model calls on one worker thread. Each session has its own questions, votes, clock and recent visual features. Only file and camera readers use the latest-frame decoder. Manual streams process one submitted image per call.
+
+`vqengine.session.Runtime` holds a lock across activation, frame inference, spatial jobs and comparisons. Changing sessions rebinds the question rows and cached phrase features. A shared temporal stream clones its own last three feature samples because the next call on another camera may reuse the same ring slot. A single-stream CLI process can use the ring directly. A stream limit constrains memory use and admission. It does not promise concurrent inference at the configured FPS.
 
 ## One frame
 
@@ -27,16 +31,22 @@ flowchart LR
 3. `fixed_pass` answers the single-frame questions in one pass. The picture and the system text come first, and each question is a row after them. The rows do not see each other. The answer is the probability of each option, so the model writes no text.
 4. The picture encoder gives a heatmap for each phrase and the vector for the search. The tracker follows the known objects.
 5. One copy brings all results to the CPU.
-6. `vqcore.answer_state` makes the stable answer. A yes/no answer or a choice needs 3 frames that agree, and a choice also needs more than half of the votes. A count is the middle value of the last frames, from 3 frames or more. An answer without new evidence becomes "not known".
+6. `vqcore.answer_state` makes the stable answer. By default, a yes/no answer or a choice needs 3 frames that agree, and a choice also needs more than half of the votes. A count is the lower median of at least 3 samples. An answer without new evidence becomes unknown. The SDK and CLI expose [per-signal filters](reference.md#tune-the-signal).
 7. `vqcore.intervals` stores each stable answer with its start and its end. `picture_writer` stores a small picture and its vector, in a process of its own.
 
 The frame passes have fixed shapes. The CLI warms the initial question budget before opening the source. With [live edits](guide.md#change-questions-while-watching), the engine reuses those tensors for new text. A switch to a different budget may need a first compilation. The stream keeps running. Unchanged rows retain their answer state and interval trackers.
 
 ### Event order
 
-For a [before/after question](guide.md#ask-which-happened-first), `watch.Answers` ignores the single-frame vote. `Engine.compare` takes the cached visual tokens and deep-stack features from the frame three samples back and the current frame. One extra text pass per pending question scores two independent prompts against both images in chronological order. Each yes or no vote needs at least 0.6 of the three-option probability. `vqcore.temporal.EventOrder` keeps the time range of the first positive comparison in each confirmed run. It compares the two ranges only after both runs reach three votes. No joint probability is inferred.
+For a [before/after question](guide.md#ask-which-happened-first), `answers.Answers` ignores the single-frame vote. `Engine.compare` takes the cached visual tokens and deep-stack features from the frame three samples back and the current frame. One extra text pass per pending question scores two independent prompts against both images in chronological order. Each yes or no vote needs at least 0.6 of the three-option probability. `vqcore.temporal.EventOrder` keeps the time range of the first positive comparison in each confirmed run. It compares the two ranges only after both runs reach three votes. No joint probability is inferred.
+
+`moment` uses the same two-image path with one prompt. A positive comparison emits an instant with the full uncertainty window. Two negative comparisons and the cooldown rearm the detector. Lost frames discard partial comparisons. The recorder writes a pulse as a single closed row. Named rows store the stable ID separately from the original wording. Existing SQLite files gain the two optional columns on first write.
 
 `spaniel ask` uses the same rule on pairs of saved pictures. It bypasses the similarity index because the order of the samples matters. Neither this scan nor the extra live text passes are included in the single-frame benchmarks.
+
+### Spatial measurements
+
+For editable or spatial video readers, FFmpeg emits the resized RGB image with its dimensions in a PPM header. The reader centers it on the model canvas. A box request runs one OmDet-Turbo pass for all box phrases on each usable frame. Coordinates are clipped to the visible region and normalized. Points are local maxima of the TIPSv2 phrase grid after removing letterbox cells. Equal neighboring peaks form one region. Heatmaps retain one byte per cell. Spatial results are emitted with the frame and do not force picture writes.
 
 ## The time between two frames
 
@@ -56,6 +66,7 @@ A count or a duration needs all pictures of the range and not only the best ones
 | `vqcore` | Function |
 | --- | --- |
 | `answer_state` | From raw answers to one stable answer. Also the stable text of an open phrase |
+| `api`, `temporal` | Public data types, filters, event order and repeatable moments |
 | `intervals` | The events, their store, and the questions about it: count, duration, first, last, before, during |
 | `pictures`, `vectors` | The pictures on disk with their rate, window, and disk limit. The vectors in one plain file for each day |
 | `search`, `backfill` | Events of the past from a few pictures, and counts from all pictures |
@@ -66,7 +77,9 @@ A count or a duration needs all pictures of the range and not only the best ones
 
 | `vqengine` | Function |
 | --- | --- |
-| `cli`, `watch`, `ask`, `memory` | The command `spaniel`, and the folder of a memory |
+| `cli`, `watch`, `ask`, `recall`, `memory` | CLI, source loop, stored questions and memory directories |
+| `prompts`, `registry`, `answers`, `session` | Parse edits, compile questions, calculate readings and isolate stream state |
+| `input_frame`, `spatial` | Manual images, source-relative boxes, points and heatmap encoding |
 | `engine` | The frame job and the gap jobs, with all compiled programs |
 | `questions` | The text of each type of question, and how to read its answer |
 | `library` | The models as the library `transformers` runs them. The compiled programs start from these |

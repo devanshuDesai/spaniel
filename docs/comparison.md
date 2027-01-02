@@ -1,22 +1,27 @@
 # Spaniel and Span-03
 
-**Choose Spaniel if you want to keep camera footage on your own GPU server and build around a shell pipeline.** Respan’s Span-03 offers a managed streaming service with SDKs, structured location results and hosted infrastructure. Spaniel is an independent project.
+**Choose Spaniel if you want private inference, editable questions, shell pipelines or local search.** Choose Respan’s Span-03 if you prefer a hosted engine, managed streaming infrastructure or richer streaming SDKs across languages. Spaniel is an independent project.
 
 [Try a local camera replay](../examples/README.md) · [Respan overview](https://www.respan.ai/docs/span-03/overview) · [Camera-trap trial](https://github.com/devanshuDesai/spaniel/wiki/Comparison-with-Span-03)
 
 ## What can I use today?
 
-| Task | Spaniel CLI | Span-03 public documentation |
+| Task | Spaniel | Span-03 public documentation |
 | --- | --- | --- |
-| Watch live | One file or RTSP stream per process. Edit questions while watching. Stable changes as JSON lines. A disconnect ends the run. | SDK or WebSocket. Raw results per processed frame with optional filters. Eight concurrent streams by default. |
-| Ask questions | Yes/no, [before and after](guide.md#ask-which-happened-first), count up to 9+ and multiple choice. | Yes/no, count, moment, choice, points and boxes. Optional heatmaps. |
+| Watch live | Files, FFmpeg addresses or stdin. Opt-in network retries. One shared local engine can serve multiple callers. The service admits eight streams by default and runs inference serially. | Hosted streaming. Eight concurrent streams by default. |
+| Ask questions | Yes/no, [before and after](guide.md#ask-which-happened-first), counts up to 9+, choice, moment, boxes, approximate points and optional heatmaps. | Yes/no, count, moment, choice, points and boxes. Optional heatmaps. |
+| Edit prompts | Stable IDs. Replace one prompt or the set without reopening the stream. Unchanged rows keep their votes. | Questions fixed at stream creation. |
+| Read results | Default CLI changes or scalar pipes. `--raw` and manual clients deliver typed readings alongside filtered events. Per-question thresholds, vote windows, hold and expiry. | Raw results per processed frame by default, optional SDK filters. |
+| Send frames | HTTP and WebSocket with JPEG/PNG. One in-flight request per stream. Python HTTP and TypeScript clients automatically retry the latest frame on a lost response. | WebSocket with VP9 or images, bidirectional acknowledgements and buffered replay across disconnects. |
 | Investigate later | `spaniel history` for existing answers. `spaniel ask` for new questions over saved pictures. | Respan describes context carried through a stream. Its API fixes questions at stream creation. We have not verified an equivalent retrospective search. |
 | Run and pay | Apache-2.0 code and default models. Bring hardware, power and storage. | Cloud. Advertised $0.20 per camera-hour at 5 FPS, 480p and one question. |
-| Build an integration | [Pipe changes into Python](../examples/alerts.py). No bundled service or API. | Six SDKs and a streaming API. |
+| Build an integration | [Python, including async](python.md), [TypeScript](../sdk/typescript/README.md), [HTTP frame clients for Go, Rust, C++ and Java](../sdk/README.md), [OpenAPI](openapi.yaml) and [Unix tools](pipes.md). | Python, TypeScript, Go, Rust, C++ and Java SDKs. |
 
 Respan sources include the [announcement and pricing example](https://www.respan.ai/blog/introducing-span-3), [questions](https://www.respan.ai/docs/span-03/questions), [limits](https://www.respan.ai/docs/span-03/errors-and-limits) and [sampling settings](https://www.respan.ai/docs/span-03/parameters). A demo in the announcement can use additional tools. Check the API types before building around it.
 
-Spaniel’s benchmark engine also supports tracks, boxes, heatmaps, general multi-frame questions, short text and historical work between live frames. `spaniel watch` does not expose those features yet. The demo brackets come from the CPU color filters in [replay.py](../examples/replay.py).
+See Respan’s [SDKs](https://www.respan.ai/docs/span-03/sdks) and [streaming protocol](https://www.respan.ai/docs/span-03/streaming-protocol) alongside [Spaniel’s protocol](api.md). The wire formats differ. A similar answer shape does not establish matching accuracy or throughput.
+
+Spaniel’s points are peaks in a coarse text-conditioned map. They do not establish anatomical landmarks. Moment detection compares two samples and can miss an event that begins and ends between them. The [live playground](../examples/studio/README.md) uses the models. The [offline replay](../examples/replay.py) uses camera-specific color filters. Tracks, general multi-frame prompts and short text remain benchmark features.
 
 ## What does “memory” buy you?
 

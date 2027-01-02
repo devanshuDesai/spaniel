@@ -9,6 +9,7 @@ Choose where to start. The sample videos come with the checkout. You can run the
 | See the answers change | A browser that plays H.264 | [Download the ZIP](https://github.com/devanshuDesai/spaniel/archive/refs/heads/main.zip), extract it and open `examples/replay.html` |
 | Test video decoding and shell pipelines | Linux, Python 3.11+ and FFmpeg | [Prepare Linux](#prepare-a-linux-machine), then [run the CPU replay](#run-the-cpu-replay) |
 | Ask your own questions | Linux, an NVIDIA GPU with a compatible driver, Python 3.11+, FFmpeg and internet for setup | [Prepare Linux](#prepare-a-linux-machine), then [set up the engine](#set-up-the-engine) |
+| Build a local app | Same engine setup. Node 22.4+ for the TypeScript examples | [Enable the SDKs and service](#enable-the-sdks-and-service) |
 
 The benchmarks use an RTX 5090. We haven’t established a minimum VRAM requirement or verified a 16 GB card. The default model files take **10.19 GB on disk**. Allow extra space for PyTorch, installation caches and any pictures you save. The smaller model set takes **5.57 GB**. These sizes don’t predict GPU memory use.
 
@@ -95,7 +96,7 @@ For long streams, omit `--mode none` to enable compilation on CUDA. See [live ed
 
 ## Smaller model or separate disk
 
-Use this **instead of the default download** for the smaller set. `--only` takes model keys. `--decision` takes the actual folder name. Keep both the model root and decision selection consistent for `watch`, `pipe` and `ask`.
+Use this **instead of the default download** for the smaller set. `--only` takes model keys. `--decision` takes the actual folder name. Keep both the model root and decision selection consistent for `watch`, `pipe`, `serve` and `ask`.
 
 ```bash
 MODEL_DIR="$HOME/spaniel-models"
@@ -106,6 +107,19 @@ spaniel watch docs/media/warehouse.mp4 --mode none \
 ```
 
 For an offline machine, install the engine and transfer the complete model directory from a connected installation of the same revision. For the 2B set, verify with `spaniel models --models-dir "$MODEL_DIR" --only decision_small,heatmap,detector,tracker --check`. Use the default precision on an offline host. Experimental low-bit kernels require a separate download.
+
+## Enable the SDKs and service
+
+The [in-process Python client](python.md) is included in `.[engine]`. Run the next commands from the checkout with the environment active if you want to share the loaded models across applications.
+
+```bash
+python -m pip install -e ".[engine,server]"
+spaniel serve --mode none
+```
+
+In another terminal, run `curl -fsS http://127.0.0.1:8765/health`. Check for `"status": "ok"`. The first stream warms the models. Try the [HTTP walkthrough](api.md), [TypeScript package](../sdk/typescript/README.md) or [Go, Rust, Java and C++ examples](../sdk/README.md). A second Python process that only submits images needs the base package, `python -m pip install -e .`.
+
+For the [local playground](../examples/studio/README.md), stop the service and relaunch with `--origin http://127.0.0.1:5173`. This permits that browser app to send frames. You can still use the CLI and in-process Python without running a service.
 
 ## If setup stops
 

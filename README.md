@@ -6,14 +6,16 @@
 
 <p align="center">
   <strong>Pipe in video. Ask in plain English. Pipe out the answer.</strong><br>
-  Real-time video analysis for the command line. Local, private by default, and open source.
+  Turn a live camera into a stream of numbers, events and locations. Local, private by default, and open source.
 </p>
 
 <p align="center">
   <a href="#try-the-replay"><strong>Try it</strong></a> &nbsp;·&nbsp;
   <a href="#quickstart">Quickstart</a> &nbsp;·&nbsp;
   <a href="docs/reference.md">CLI reference</a> &nbsp;·&nbsp;
-  <a href="https://github.com/devanshuDesai/spaniel/wiki">Docs</a> &nbsp;·&nbsp;
+  <a href="docs/python.md">Python</a> &nbsp;·&nbsp;
+  <a href="sdk/typescript/README.md">TypeScript</a> &nbsp;·&nbsp;
+  <a href="docs/api.md">Local API</a> &nbsp;·&nbsp;
   <a href="#performance">Benchmarks</a>
 </p>
 
@@ -45,12 +47,15 @@ After [setup](#quickstart), set `CAMERA_URL` to a streamable video URL. Spaniel 
 
 ### What can I ask?
 
-| Question | Use | Stable answer |
+| Question | Use | Answer |
 | --- | --- | --- |
 | Is the gate closed? | `-q` | yes / no |
 | Did the gate close after the truck left? | `-q` | yes / no, with timing evidence in JSON |
 | How many trucks are waiting? | `--count` | 0–9, where 9 means nine or more |
 | Which lane is blocked? | `--choice "Which lane is blocked? left, right, both, neither"` | One of your labels |
+| When does someone cross the tape? | `--moment "A worker crossed the tape"` | A pulse with a time range |
+| Where are the trucks? | `--boxes "truck"` | Rectangles and scores per frame |
+| Where is the red light strongest? | `--points "red light" --heatmap` | Approximate positions and a patch map |
 
 ### Choose your output
 
@@ -58,15 +63,33 @@ After [setup](#quickstart), set `CAMERA_URL` to a streamable video URL. Spaniel 
 - **Binary** · `spaniel --output=binary "Is a cat on the counter?"` prints `1` for yes and `0` for no.
 - **Integer** · `spaniel --output=int "How many workers are visible?"` prints one digit per change.
 
-All three examples take video on stdin. Numeric modes skip unknowns. Diagnostics go to stderr.
+All three examples take video on stdin. Numeric modes skip unknowns. Diagnostics go to stderr. Add `--raw` to a JSON watch to inspect every sampled frame alongside confirmed changes.
 
 [All commands and settings](docs/reference.md) · [YouTube, RTSP and webcams](docs/pipes.md#connect-a-livestream) · [Automate alerts](docs/pipes.md#send-one-alert-per-crossing)
 
 ### Why Spaniel?
 
-- **Change the rule midstream.** Edit a text file to switch from counting workers to checking which side of a line they’re on. The camera keeps running.
+- **Change the rule midstream.** Edit a text file or call `stream.update(...)`. Keep the ID your app listens to. The camera keeps running.
 - **Ask something you missed.** Enable local memory and search yesterday’s pictures for a question you only thought of today.
 - **Keep footage private.** After setup, the default models run locally. No API key or hosted inference service required. You choose whether to save images.
+
+### Build it into your app
+
+The same measurement can drive a shell script, an async Python service or a browser overlay. Here the program switches from counting everyone to counting workers on one side of the tape. The `crew` ID stays the same.
+
+```python
+from spaniel import Question, watch
+
+with watch("docs/media/warehouse.mp4", Question("crew", "How many workers?", "count"),
+           raw=True, mode="none") as camera:
+    for frame in camera:
+        if frame.kind == "frame":
+            print(frame.time_ms, frame.answers["crew"].value)
+            if frame.seq == 20:
+                camera.update("crew", "How many workers are to the right of the tape?")
+```
+
+[Python SDK](docs/python.md) · [Node and browser](sdk/typescript/README.md) · [Go, Rust, Java and C++](sdk/README.md) · [HTTP and WebSocket](docs/api.md) · [OpenAPI](docs/openapi.yaml)
 
 ## Try the replay
 
@@ -83,6 +106,12 @@ Pause **Warehouse** at **5.6 s**. Switch between the three questions below the v
 | [Race start](examples/README.md#starting-grid) | Mark lights out and first movement on an F1 onboard. Try the same question on your own footage. |
 
 The animations and seven replay presets use [real recordings](docs/licenses.md#demo-footage), camera-specific pixel rules and Spaniel’s answer filter. To ask your own questions, run the vision model below. You can load its answers in the same viewer.
+
+### Run the live playground
+
+After [setup](#quickstart), open the [local playground](examples/studio/README.md) to try a prompt on the bundled clips or your own video. Switch between counts, events and locations while it runs. The browser sends sampled frames to `spaniel serve` on your computer. Save the results as JSON Lines.
+
+[![The local playground paused on two workers in a warehouse, ready to run a count question.](docs/media/playground.jpg)](examples/studio/README.md)
 
 ## Quickstart
 
@@ -158,14 +187,14 @@ Spaniel checks the file before each frame. The count keeps its history while the
 | [Search during that run](benchmarks/README.md) | **1.3 s median**, 3.0 s longest over 922 pictures. |
 | [Separate 24-hour search trial](https://github.com/devanshuDesai/spaniel/wiki/Search-accuracy) | At least one correct event on 48/55 positive questions. False positives on 14/165 negatives, or 18/171 including ambiguous cases. |
 
-These measurements exclude the experimental before/after comparisons.
+These measurements cover the original benchmark workloads. Before/after comparisons, moments, per-frame detections and concurrent API streams have separate costs. Their speed and accuracy still need testing on real hardware.
 
-**Alert timing.** At 5 FPS, three consecutive votes span 400 ms before processing and delivery. Brief events can slip through. The CLI accepts one stream per process and exits on disconnect.
+**Alert timing.** At 5 FPS, three consecutive votes span 400 ms before processing and delivery. Brief events can slip through. [Tune the vote filter](docs/reference.md#tune-the-signal) and use `--reconnect 3` for bounded camera retries. Use `spaniel serve` or a Python `Client` to share one model set across streams.
 
 **Search quality.** The 24-hour trial used a second model on CPU. Claude wrote and graded the questions without human review. One label is known to be wrong. Even successful searches can include false matches. [How to test your camera](https://github.com/devanshuDesai/spaniel/wiki/Field-notes)
 
 ## Explore the project
 
-[Installation](docs/install.md) · [CLI reference](docs/reference.md) · [Pipelines](docs/pipes.md) · [CLI guide](docs/guide.md) · [Camera recipes](examples/README.md) · [Architecture](docs/architecture.md) · [Span-03 comparison](docs/comparison.md) · [Contributing](CONTRIBUTING.md)
+[Wiki](https://github.com/devanshuDesai/spaniel/wiki) · [Installation](docs/install.md) · [CLI reference](docs/reference.md) · [Pipelines](docs/pipes.md) · [CLI guide](docs/guide.md) · [Camera recipes](examples/README.md) · [Architecture](docs/architecture.md) · [Span-03 comparison](docs/comparison.md) · [Contributing](CONTRIBUTING.md)
 
 [Apache 2.0](LICENSE) covers the code. [Models, recordings and fonts](docs/licenses.md) have their own terms. Spaniel is independent of Respan.

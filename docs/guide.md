@@ -22,8 +22,13 @@ spaniel watch docs/media/warehouse.mp4 --mode none \
 | `-q` | A visible condition like an open garage door | `"yes"` or `"no"` |
 | `--count` | A few distinct objects near the camera | Digit string. `"9"` means nine or more |
 | `--choice` | A fixed list of mutually exclusive answers | The chosen text. End the question with `?` and give 2–16 comma-separated options |
+| `--moment` | A visible transition such as a package landing | One pulse on the first confident positive comparison. Use `--cooldown-ms` to space repeats. |
+| `--boxes` | The area occupied by a named object | One list of detected rectangles per frame |
+| `--points` | A rough location for a short phrase | One list of phrase-map peaks per frame. Add `--heatmap` for the grid. |
 
-A single-frame answer can become `null` when evidence goes stale. Use different question texts. There’s room for eight questions and 512 tokens total, with 64 tokens per row including prompt text. Keep the choices short.
+A single-frame answer can become `null` when evidence goes stale. Give each prompt a different ID or text. There’s room for eight questions and 512 tokens total, with 64 tokens per row including prompt text. Keep the choices short.
+
+Try `spaniel watch docs/media/warehouse.mp4 --raw --questions-file examples/questions.json --mode none` to see all six measurement types together. [Read the JSON schema](api.md#results) or use the [playground](../examples/studio/README.md) to see spatial results on the original image.
 
 **Try these on your own footage**
 
@@ -70,11 +75,11 @@ yes Is the dough above the blue tape on the left jar?
 choice What shape is the dough surface? domed, flat, sunken, cannot tell
 ```
 
-- Save a complete UTF-8 file. Use a separate copy per stream. Use `--questions-file` by itself in place of the three question flags.
+- Save a complete UTF-8 file. Use a separate copy per stream. Use `--questions-file` by itself in place of the question flags.
 - Spaniel checks the file before each incoming frame. It reuses the loaded engine and camera. The first use of a larger token budget can incur compilation time.
 - An unchanged question keeps its votes and interval. Removing or replacing a known answer emits `null` and closes its interval. Revised questions gather fresh votes. At 5 FPS, three consecutive votes span 400 ms.
 - An invalid initial file stops startup. After startup, empty files, invalid edits and questions over budget leave the last valid set running and produce a diagnostic on stderr. Use an atomic save for multi-line updates.
-- If a listener matches a question by its exact string, update that listener when you change the wording.
+- For a listener that survives wording changes, use `count [jars] How many jars are on the shelf?` and match the `id` field `jars`. Use a [JSON file](../examples/questions.json) to set different thresholds and vote windows per question.
 
 For a replay without a GPU, open [the preset viewer](../examples/README.md#replay). It can also build a local command for a new question.
 
@@ -90,7 +95,9 @@ This is a sample `spaniel watch` line. Standard output carries JSON, one change 
 - **answer** is stable. Yes/no changes require three votes. At 5 FPS the first and third consecutive frames are 400 ms apart. A one-second hold after a change can add delay. Counts use the lower median of recent valid readings. Choices need a majority.
 - **p** describes the raw frame decision. The default yes/no path divides the larger yes or no weight by their sum, ignoring “cannot tell”. For weights 0.009, 0.001 and 0.99 this gives 0.90. It can disagree with the stable answer. Avoid using it as a calibrated probability.
 
-The default JSON format records unknowns as `null`. Numeric output skips them. `spaniel watch` emits changes only. Keep the last answer for each question. Reset your state after a stream restart. The [example listener](../examples/alerts.py) shows how.
+The default JSON format records unknowns as `null`. Numeric output skips them. Keep the last stable answer for each frame question. Moment pulses and per-frame spatial locations are separate measurements. Reset your state after a stream restart. The [example listener](../examples/alerts.py) shows how.
+
+To inspect a flickering signal, use `--raw` and compare `answers` with `changes`. Adjust the [filter parameters](reference.md#tune-the-signal) on a clip that includes both true and false cases. Faster confirmation increases the risk of reacting to an isolated bad prediction.
 
 ## Choose what to keep
 
@@ -130,7 +137,7 @@ Spaniel reads the newest 64 pictures in the requested window in chronological or
 | Dropped frames | Check the summary on stderr. Close other GPU jobs and use the default compiled mode and 5 FPS. |
 | Memory error while asking | Stop the watcher first or add `--device cpu` to `spaniel ask`. Concurrent GPU search needs about 9 GB extra. CPU search is much slower. |
 | No alerts | Run without the pipe. Check the exact question text and whether the answer changed. Check the listener’s expected question in `examples/alerts.py`. |
-| Lost camera | The command exits on disconnection. Restart it and check the last event times. No automatic reconnect yet. |
+| Lost camera | Add `--reconnect 3` to retry a direct camera URL. A gap resets the answers. If a pipe producer dies, restart the whole pipeline. |
 | Search misses a short event | Check the picture rate and try a closer crop. A higher rate only helps future recordings. |
 
 [Privacy and optional network requests](../SECURITY.md) · [Settings and limits](../settings.example.toml) · [Report a problem](../CONTRIBUTING.md)

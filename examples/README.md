@@ -4,6 +4,13 @@
 
 Pause the warehouse camera at **5.6 s**. There are two workers in orange vests, one on each side of the tape. Switch questions without moving the playhead, then hit play to see when both reach the right side. Run the commands below from the repository root.
 
+| Try it with | What you can change |
+| --- | --- |
+| [Offline replay](#replay) | Switch between seven prebuilt measurements without models or a server. |
+| [Local playground](studio/README.md) | Edit the prompt, choose a result type and inspect points, boxes and heatmaps from the local engine. |
+| [Six questions in one JSON file](questions.json) | Run `spaniel watch docs/media/warehouse.mp4 --raw --questions-file examples/questions.json --mode none`. Edit the file and save during playback. |
+| [Python](../docs/python.md) or [TypeScript](../sdk/typescript/README.md) | Drive an application with each reading or only confirmed changes. |
+
 ## Replay
 
 [Download the project](https://github.com/devanshuDesai/spaniel/archive/refs/heads/main.zip) and unzip it, or use your checkout. Open `examples/replay.html` in a browser with H.264 support. Keep the checkout intact so the page can read the recordings and `samples.js`. Playback runs locally without a model download.
