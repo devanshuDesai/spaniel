@@ -1,4 +1,10 @@
-# Architecture
+# How Spaniel watches video
+
+[Try the CLI](guide.md) · [Live load test](../benchmarks/README.md) · [Accuracy tests](../evals/README.md)
+
+The same frame can answer several questions. Spaniel computes its visual features once for the decision model and isolates each question with an attention mask. Changing the question text within the token budget preserves the compiled tensor shapes.
+
+The diagram shows the full benchmark engine. The CLI runs the live path in `vq watch` and loads separate models in `vq ask`. Tracking, short text and scheduling historical jobs between frames are available in the benchmarks.
 
 ```mermaid
 flowchart LR
@@ -24,11 +30,11 @@ flowchart LR
 6. `vqcore.answer_state` makes the stable answer. A yes/no answer or a choice needs 3 frames that agree, and a choice also needs more than half of the votes. A count is the middle value of the last frames, from 3 frames or more. An answer without new evidence becomes "not known".
 7. `vqcore.intervals` stores each stable answer with its start and its end. `picture_writer` stores a small picture and its vector, in a process of its own.
 
-All programs have fixed shapes, and PyTorch compiles each one before the first frame. A new question changes the content of a tensor and not its shape, so it needs no new compile.
+The frame passes have fixed shapes. The CLI warms the initial question budget before opening the source. With [live edits](guide.md#change-questions-while-watching), the engine reuses those tensors for new text. A switch to a different budget may need a first compilation. The stream keeps running. Unchanged rows retain their answer state and interval trackers.
 
 ## The time between two frames
 
-`vqcore.scheduler` runs other work there, in stages of a few milliseconds. A stage starts only if it ends before the next frame. The jobs are: a window of several frames, the detector, the start of a track, short texts, and questions about the past (`late_jobs`, `late_questions`).
+`vqcore.scheduler` runs other work there, in stages of a few milliseconds. The scheduler starts a stage when its estimated duration fits before the next frame with 10 ms to spare. An overrun can still delay the next frame. The jobs are: a window of several frames, the detector, the start of a track, short texts, and questions about the past (`late_jobs`, `late_questions`).
 
 ## A question about the past
 

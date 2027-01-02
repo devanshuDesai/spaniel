@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spaniel · Start review</title>
+<style>
+*{box-sizing:border-box}
+body{background:radial-gradient(ellipse 70% 40% at 30% 0%,#17171e,transparent),#06070a;color:#f4f5f8;font:16px/1.5 system-ui,sans-serif;margin:0;color-scheme:dark}
+main,header{max-width:1240px;margin:auto;padding:0 4%}
+header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:18px}
+header{padding-block:20px;border-bottom:1px solid #292a32;font-size:14px}
+strong{font-size:24px;letter-spacing:-.05em}
+button,input,select{font:inherit;color:inherit}
+button,a,select{cursor:pointer}
+button,select{border:0;border-radius:28px;background:#21242c;padding:10px 16px;font-size:14px;font-weight:530}
+button:hover,select:hover{background:#363948}
+button:disabled{opacity:.45;cursor:default}
+button.primary{background:#eef2fa;color:#0d1016}
+a{color:#add9ff;text-decoration:none}
+a:hover{text-decoration:underline}
+h1{font-size:clamp(34px,4.65vw,70px);letter-spacing:-.062em;line-height:1.07;font-weight:600;margin:44px 0 16px}
+p{color:#a5a9b6;margin:0 0 18px;max-width:78ch}
+section{display:grid;grid-template-columns:minmax(0,1.87fr) minmax(280px,1fr);gap:4%;margin:36px 0}
+#stage{width:100%;aspect-ratio:16/9;background:radial-gradient(ellipse at 50% 38%,#260e14,#0a090f 70%);border-radius:16px;overflow:hidden}
+#cover{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:24px;height:100%}
+#cover p{font-size:14px;margin:0;color:#decbd1}
+.lights{display:flex;justify-content:center;gap:2%;width:100%;margin:0 0 2%}
+.lights i{width:11%;aspect-ratio:1;box-shadow:0 0 25px #ff261a66,inset 0 0 0 4px #070505,inset 0 0 14px #420105,0 0 65px #ff142633;border-radius:50%;background:radial-gradient(#ff9e8c 11%,transparent 34%) 0 0/6px 6px,radial-gradient(#ff5947,#e8060f 65%,#790713)}
+iframe,video{border:0;display:block;width:100%;height:100%}
+nav{justify-content:flex-start;flex-wrap:wrap;gap:10px;margin:16px 0}
+nav a{font-size:14px;margin-left:auto}
+aside h2{font-size:24px;font-weight:550;margin:4px 0 15px;letter-spacing:-.04em}
+input{width:115px;text-align:right;border:1px solid #303340;border-radius:10px;padding:9px;background:#11141b;font-variant-numeric:tabular-nums}
+.row{padding:12px 0;border-top:1px solid #282a33}
+.row button{background:none;color:#add9ff;padding-left:0;font-size:16px}
+output{display:block;font-size:clamp(42px,4.3vw,68px);font-weight:560;letter-spacing:-.06em;line-height:1.4}
+small,#status,aside p,footer{font-size:14px;color:#a0a5b1}
+details{margin:0 0 28px;color:#acd5f8}summary{cursor:pointer}pre{font-size:14px;padding:16px;background:#14161d;color:#e5e6ef;white-space:pre-wrap;overflow-wrap:anywhere}details p{font-size:15px;margin:14px 0}footer{border-top:1px solid #282a33;padding:24px 0}
+[hidden]{display:none!important}
+@media(max-width:815px){section{grid-template-columns:100%;gap:18px;margin:24px 0}nav{gap:8px}button,select{padding:9px 12px}h1{margin-top:27px}#cover{gap:9px}#cover p{font-size:12px}nav a{margin-left:0}}
+</style>
+<header><strong>Spaniel</strong><span>Onboard review</span><a href="https://github.com/devanshuDesai/spaniel/tree/main/examples">CLI guide</a></header>
+<main>
+<h1>Did the car move before lights out?</h1>
+<p>Follow one car. Pause on the first dark frame, then find the first visible movement against a fixed mark on the track. Skip the call if either cue is obscured.</p>
+<section>
+<div>
+<div id="stage">
+<div id="cover">
+<div class="lights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+<p>Alex Albon at Spa · 2022 Belgian Grand Prix</p>
+<button id="official" class="primary">Play official onboard</button>
+</div>
+</div>
+<nav><button id="open">Open local video</button><input type="file" accept="video/*" id="file" hidden>
+<select id="speed" aria-label="Playback speed" disabled><option value="1">1×</option><option value=".5">0.5×</option><option value=".25">0.25×</option></select>
+<a href="https://www.youtube.com/watch?v=o_g9IyVZNnU" rel="noopener noreferrer" target="_blank">Watch on YouTube</a></nav>
+<p id="status" role="status">YouTube loads only on request. Local video stays in your browser. If playback is restricted, use the original link and type the times in seconds.</p>
+</div>
+<aside>
+<h2>Mark the two moments</h2>
+<p>Pause and click a label to capture the player time, or enter seconds directly.</p>
+<div class="row"><button id="red">Lights out</button><input id="a" type="number" min="0" placeholder="0.000 s" step=".001" aria-label="Lights out in seconds"></div>
+<div class="row"><button id="move">First movement</button><input id="b" type="number" min="0" placeholder="0.000 s" step=".001" aria-label="Movement in seconds"></div>
+<output aria-live="polite">—</output>
+<p id="note">Movement time minus lights out.</p>
+<nav><button class="primary" id="save" disabled>Export JSON</button><button id="clear">Clear</button></nav>
+</aside>
+</section>
+<details><summary>Run a local onboard through Spaniel</summary>
+<p>With the engine installed, use an authorized file that clearly shows the red lights and the car ahead on the left. Keep the camera angle fixed relative to the grid through the start. This rule checks a visible line crossing while the lights are red.</p>
+<pre>vq watch onboard.mp4 --mode none --questions-file examples/onboard.txt | python3 examples/alerts.py onboard</pre>
+<p>At the default sample rate, three consecutive votes already span 400 ms. Treat any flag as a reason to check the source frames. A line crossing can lag first movement, and this rule can miss an early roll entirely.</p></details>
+<footer><p>Manual review only. Seeking, camera motion and timing uncertainty can reverse the apparent order. Spaniel does not read the embedded video. No trade or official determination is made.</p>
+<p>At the 2024 Saudi Arabian GP, the <a href="https://www.fia.com/sites/default/files/decision-document/2024%20Saudi%20Arabian%20Grand%20Prix%20-%20Decision%20-%20Car%204%20-%20Alleged%20false%20start.pdf">stewards took no further action</a> after an apparent early movement. The transponder had recorded no jump start. That incident is separate from this Spa recording.</p>
+Official video by FORMULA 1 on YouTube. This independent example has no affiliation with the series, teams or drivers.</footer>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+let player,video,src,observation,revision=0;
+const source='https://www.youtube.com/watch?v=o_g9IyVZNnU';
+const message=s=>$('#status').textContent=s;
+function calculate(){
+  const times=[$('#a'),$('#b')].map(el=>el.valueAsNumber);
+  const ok=times.every(t=>Number.isFinite(t)&&t>=0&&Number.isSafeInteger(Math.round(t*1000))&&(!video||t<=video.duration+.0005));
+  $('#save').disabled=!ok;
+  const [off,start]=times.map(t=>Math.round(t*1000)),delta=start-off;
+  observation=ok?{event:'manual_start_review',source:video?'local':source,lights_out_ms:off,first_movement_ms:start,delta_ms:delta,review_only:true}:null;
+  $('output').textContent=ok?(delta>0?'+':'')+delta+' ms':'—';
+  $('#note').textContent=!ok?'Enter two valid times in seconds.':delta<0?'Movement marked before lights out. Check the frames again.':delta>0?'Movement marked after lights out.':'Both marks coincide at this precision.';
+}
+function clearMarks(){$('#a').value=$('#b').value='';calculate()}
+function mark(id){
+  const t=video?video.currentTime:player?.getCurrentTime?.();
+  if(!Number.isFinite(t)){message('Enter seconds in the fields or open a clip in this page.');$(id).focus();return}
+  if(video)video.pause();else player.pauseVideo();
+  $(id).value=t.toFixed(3);calculate();
+}
+$('#a').oninput=$('#b').oninput=calculate;
+$('#red').onclick=()=>mark('#a');$('#move').onclick=()=>mark('#b');
+$('#clear').onclick=clearMarks;
+$('#save').onclick=()=>{
+  if(!observation)return;
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(observation,null,2)],{type:'application/json'}));
+  a.download='start-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+};
+$('#speed').onchange=e=>{
+  if(video)video.playbackRate=+e.target.value;
+  else player?.setPlaybackRate?.(+e.target.value);
+};
+$('#open').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{
+  const file=e.target.files[0];if(!file)return;
+  revision++;player?.destroy?.();player=null;
+  if(src)URL.revokeObjectURL(src);
+  video=document.createElement('video');video.controls=video.playsInline=true;
+  video.onerror=()=>message('This browser cannot play that file. Try H.264 MP4.');
+  src=video.src=URL.createObjectURL(file);$('#stage').replaceChildren(video);
+  $('#speed').disabled=false;$('#speed').value='1';
+  message('Local file · '+file.name+' · Pause to mark each moment. Reload the page to return to Spa.');
+  e.target.value='';clearMarks();
+};
+$('#official').onclick=()=>{
+  if(!location.protocol.startsWith('http')){
+    window.open(source,'_blank','noopener,noreferrer');
+    message('Watch on YouTube and enter times in seconds. For embedded playback, serve examples/ on localhost.');
+    return;
+  }
+  const rev=++revision;
+  $('#official').disabled=true;
+  const unavailable=()=>{if(rev===revision)message('Embedded playback unavailable. Watch on YouTube and enter the times manually, or open a local file.')};
+  message('Loading the original YouTube player…');
+  window.onYouTubeIframeAPIReady=()=>{
+    if(rev!==revision)return;
+    player=new YT.Player('cover',{videoId:'o_g9IyVZNnU',host:'https://www.youtube-nocookie.com',
+      playerVars:{origin:location.origin,playsinline:1},events:{
+        onReady:()=>{if(rev!==revision)return;$('#speed').disabled=false;player.playVideo();message('Official recording · Pause and mark the cues, or enter times manually.')},
+        onError:unavailable
+      }});
+  };
+  const script=document.createElement('script');
+  script.src='https://www.youtube.com/iframe_api';script.onerror=unavailable;document.head.append(script);
+  setTimeout(()=>{if(!player?.getCurrentTime)unavailable()},9000);
+};
+</script>
+</html>

@@ -16,3 +16,8 @@ dist/
 *.npz
 *.mp4
 *.log
+
+# Licensed example recordings
+!docs/media/warehouse.mp4
+!docs/media/parking.mp4
+!docs/media/conveyor.mp4

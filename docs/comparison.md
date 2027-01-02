@@ -1,36 +1,41 @@
-# This project and Span-03
+# Spaniel and Span-03
 
-This page is from December 30, 2026. It compares features. **No fair test of the two systems exists.** Span-03 runs only in the cloud of Respan, in early access. Respan published small tests without a list of the clips.
-[One review](https://theindependentai.com/news/2026-12-10/span-03-real-time-vision-hype) says that there is no technical report and no definition of "unlimited memory".
+**Choose Spaniel if you want to keep camera footage on your own GPU server and build around a shell pipeline.** Respan’s Span-03 offers a managed streaming service with SDKs, structured location results and hosted infrastructure. Spaniel is an independent project.
 
-The column for Span-03 comes from [the page of Respan](https://www.respan.ai/blog/introducing-span-3). The column for this project comes from our tests with the default model in 16-bit. **The tests had different conditions,** and the table names them. The [wiki](../../../wiki) has the details.
+[Try a local camera replay](../examples/README.md) · [Respan overview](https://www.respan.ai/docs/span-03/overview) · [Camera-trap trial](https://github.com/devanshuDesai/spaniel/wiki/Comparison-with-Span-03)
 
-| | Span-03 (its own claims) | This project |
+## What can I use today?
+
+| Task | Spaniel CLI | Span-03 public documentation |
 | --- | --- | --- |
-| Code and weights | Closed | Open, with permissive licenses |
-| Where it runs | Cloud of Respan | One local GPU. By default, the video does not leave the computer |
-| Price | $0.20 per hour for one camera at 5 frames per second, 480p, and one question | No price for each hour. The GPU and its power cost money |
-| Time from a frame to its answers | Not published | 32 ms median, 39 ms for the 99th percentile. RTX 5090, 5 frames per second, all functions |
-| Higher frame rates | Not published | RTX 5090, without questions about the past, short texts, and the second model: 10 frames per second met the limits. 15 met them in two of three runs |
-| Time for a question about the past | Not published | RTX 5090, all functions. 922 stored pictures: 1.3 s median, 3.0 s longest. 24 hours of pictures, made from repeated short videos: 1.5 s and 8.5 s |
-| Test of the memory | Not published | CPU, 24 hours of different videos, with a second model. For 48 of 55 questions about known events, the search found one correct event or more, and sometimes wrong ones too. 14 of 165 questions about things that never occur got a wrong "yes", or 18 of 171 with the unclear ones as wrong. No person checked the labels |
-| Questions | Yes/no, number, choice, short text, click position | Yes/no, number, choice, short text. **No click position** |
-| Where in the picture | Box and heatmap | Box, track, and heatmap |
-| Memory | "Unlimited", with no definition | No time limit by default. All pictures stay for 60 days. After that, or when the disk limit comes near, older pictures become fewer. A search finds events of the past, with their times |
+| Watch live | One file or RTSP stream per process. Edit questions while watching. Stable changes as JSON lines. A disconnect ends the run. | SDK or WebSocket. Raw results per processed frame with optional filters. Eight concurrent streams by default. |
+| Ask questions | Yes/no, count up to 9+ and multiple choice. | Yes/no, count, moment, choice, points and boxes. Optional heatmaps. |
+| Investigate later | `vq history` for existing answers. `vq ask` for new questions over saved pictures. | Respan describes context carried through a stream. Its API fixes questions at stream creation. We have not verified an equivalent retrospective search. |
+| Run and pay | Apache-2.0 code and default models. Bring hardware, power and storage. | Cloud. Advertised $0.20 per camera-hour at 5 FPS, 480p and one question. |
+| Build an integration | [Pipe changes into Python](../examples/alerts.py). No bundled service or API. | Six SDKs and a streaming API. |
 
-The command `vq watch` does not have all of these functions yet: boxes, tracks, heatmaps, and short texts work only in the benchmarks.
+Respan sources include the [announcement and pricing example](https://www.respan.ai/blog/introducing-span-3), [questions](https://www.respan.ai/docs/span-03/questions), [limits](https://www.respan.ai/docs/span-03/errors-and-limits) and [sampling settings](https://www.respan.ai/docs/span-03/parameters). A demo in the announcement can use additional tools. Check the API types before building around it.
 
-## What Span-03 has and this project does not have
+Spaniel’s benchmark engine also supports tracks, boxes, heatmaps, multi-frame questions, short text and historical work between live frames. `vq watch` does not expose those features yet. The demo brackets come from the CPU color filters in [replay.py](../examples/replay.py).
 
-1. A hosted API.
-2. The position and the time of a mouse click in a screen recording.
-3. A model that keeps its own memory state. Our memory is a store of pictures with an index, and a question about a long process can fail.
+## What does “memory” buy you?
 
-## Known weaknesses of this project
+Suppose you watched a delivery entrance yesterday. Asking when the door was open uses saved intervals if you asked about it live. Asking whether a white truck appeared uses the image index, even if nobody thought of trucks yesterday.
 
-1. **Questions with a place,** for example "a black car on the road" while a black car is parked next to it. Write what the place means: "driving on the road, and not parked".
-2. **Small and dark animals.** In a test with 50 camera-trap clips, the model named the animal in 53 of 55 clear pictures, and in 4 of 46 pictures where the animal was small, hidden, or blurred.
-3. **All events of a frequent type.** A search looks at 64 pictures at most. If a thing occurs many times, the answer has some of the events and not all.
-4. **Counts of small, distant persons.** A backfill counts events in all stored pictures. It gave the correct count for 42 of 49 pairs of a question and a video, and 5 of the 7 mistakes were in videos with distant persons and cars.
+Recognizing the **same** driver hours later or understanding a sequence of handoffs is a harder problem. Spaniel has no demonstrated long-term identity matching. Its default search checks at most 64 selected pictures. Respan’s claim of whole-stream context does not establish accuracy on these tasks either.
 
-The [wiki](../../../wiki/Comparison-with-Span-03) has the camera-trap test next to the published numbers of Respan, and the attempts to correct these weaknesses.
+## How fast and how accurate?
+
+We don’t have a controlled head-to-head test. The following numbers describe Spaniel only.
+
+- **Live.** A 16-bit, four-question run on an RTX 5090 at 5 FPS measured 32 ms median and 39 ms p99 from frame arrival to answers. Alert stabilization adds delay. A lighter workload met the limits at 10 FPS and passed two of three runs at 15 FPS. Respan accepts sampling targets up to 30 FPS for uploaded video. Neither a sampling setting nor a frame time establishes sustained alert throughput.
+- **Search.** During the live run, retrospective questions over 922 pictures took 1.3 s median and 3.0 s at most. With 24 hours built from repeated videos the times were 1.5 s and 8.5 s. [Speed measurements](https://github.com/devanshuDesai/spaniel/wiki/Speed-on-an-RTX-5090)
+- **Accuracy.** A separate CPU search over 24 hours of different video with a second verifier found at least one correct event for 48 of 55 positives. False positives affected 14 of 165 negative questions or 18 of 171 including ambiguous cases. A hit can have extra wrong events. Claude supplied the labels without human review, including one known mistake. [Search measurements](https://github.com/devanshuDesai/spaniel/wiki/Search-accuracy)
+
+## Where to test before committing
+
+- **Size and light.** In 50 camera-trap clips, Spaniel named the animal in 53/55 clear pictures and 4/46 difficult pictures using a choice list. The mix of clear and difficult subjects in Respan’s sample is unknown.
+- **Spatial detail.** A parked black car can satisfy “black car on the road.” Include the distinction that matters, such as “driving in the traffic lane.”
+- **Repetition.** Many similar events can fill the search budget. Try shorter time windows. An internal backfill test got 42/49 event counts right. Five of seven mistakes involved distant people and vehicles.
+
+For a fair trial, use identical clips, questions and frame times. Label starts, ends and negative periods by hand. Compare missed events, false alerts per hour and time to the first stable alert. Report resolution, hardware and cost for the same number of questions.

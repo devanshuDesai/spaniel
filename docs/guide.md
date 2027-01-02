@@ -1,0 +1,103 @@
+# CLI guide
+
+[Install](../README.md#quickstart) · [Try a demo](../examples/README.md) · [Settings](../settings.example.toml) · [Architecture](architecture.md)
+
+Start with a recording you can replay. Find one moment that should trigger your rule and another that looks similar but shouldn’t. Compare the answers before leaving a camera running.
+
+## Choose an answer type
+
+```bash
+vq watch docs/media/warehouse.mp4 --mode none \
+  -q "Is anyone wearing an orange vest?" \
+  --count "How many workers are visible?" \
+  --choice "What color are the hard hats? yellow, white, no hats, cannot tell"
+```
+
+| Flag | Good for | Output |
+| --- | --- | --- |
+| `-q` | A visible condition like an open garage door | `"yes"` or `"no"` |
+| `--count` | A few distinct objects near the camera | Digit string. `"9"` means nine or more |
+| `--choice` | A fixed list of mutually exclusive answers | The chosen text. End the question with `?` and give 2–16 comma-separated options |
+
+Any answer can become `null` when evidence goes stale. Use different question texts. There’s room for eight questions and 512 tokens total, with 64 tokens per row including prompt text. Keep the choices short.
+
+**Try these on your own footage**
+
+- Sourdough camera — “Is the top of the dough above the blue tape on the jar?”
+- 3D printer — “Is loose filament piled beside the print?” Keep the nozzle and bed in view.
+- Backyard feeder — “What is on the feeder? squirrel, bird, empty, cannot tell”
+
+These are ideas to test. Check dark scenes, reflections, obstructions and close calls. Avoid relying on predictions for safety.
+
+## Change questions while watching
+
+Start with the supplied one-line file and a camera address you control.
+
+```bash
+vq watch rtsp://camera/stream --questions-file examples/questions.txt
+```
+
+Edit the text file while the camera runs. The first word on each line selects the answer format. Everything after it is the prompt, including the comma-separated options for a choice. For example, a bakery camera might start with a count and switch to a readiness check.
+
+```text
+count How many jars are on the shelf?
+yes Is the dough above the blue tape on the left jar?
+choice What shape is the dough surface? domed, flat, sunken, cannot tell
+```
+
+- Save a complete UTF-8 file. Use a separate copy per stream. Use `--questions-file` by itself in place of the three question flags.
+- Spaniel checks the file before each incoming frame. It reuses the loaded engine and camera. The first use of a larger token budget can incur compilation time.
+- An unchanged question keeps its votes and interval. Removing or replacing a known answer emits `null` and closes its interval. Revised questions gather fresh votes. At 5 FPS, three consecutive votes span 400 ms.
+- An invalid initial file stops startup. After startup, empty files, invalid edits and questions over budget leave the last valid set running and produce a diagnostic on stderr. Use an atomic save for multi-line updates.
+- If a listener matches a question by its exact string, update that listener when you change the wording.
+
+For a replay without a GPU, open [the preset viewer](../examples/README.md#replay). It can also build a local command for a new question.
+
+## Read a change
+
+```json
+{"time":"2026-12-29T02:13:07.800+00:00","question":"Is anyone wearing an orange vest?","answer":"yes","p":0.94}
+```
+
+This is a sample `vq watch` line. Standard output carries JSON, one change per line. Diagnostics and final drop counts go to standard error. Use `python3 -u` or flush your output if your own listener buffers it.
+
+- **time** follows the host clock at playback or capture. It can differ from the moment an event first became visible.
+- **answer** is stable. Yes/no changes require three votes. At 5 FPS the first and third consecutive frames are 400 ms apart. A one-second hold after a change can add delay. Counts use the lower median of recent valid readings. Choices need a majority.
+- **p** describes the raw frame decision. The default yes/no path divides the larger yes or no weight by their sum, ignoring “cannot tell”. For weights 0.009, 0.001 and 0.99 this gives 0.90. It can disagree with the stable answer. Avoid using it as a calibrated probability.
+
+`vq watch` emits changes only. Keep the last answer for each question. Reset your state after a stream restart. The [example listener](../examples/alerts.py) shows how.
+
+## Choose what to keep
+
+Leave out `--memory` for live answers alone. Use one private folder per camera. With `--memory`, Spaniel writes answers, small pictures and search vectors. They are unencrypted. By default it saves a picture every two seconds plus event pictures. Budget roughly 1.8 GB/day at the default rate. Actual use depends on content and events.
+
+For a short trial, create a new memory with a 24-hour window and a 10 GB picture budget.
+
+```bash
+printf 'memory_window = "24h"\npicture_disk_limit_gb = 10\n' > trial.toml
+vq watch docs/media/warehouse.mp4 --settings trial.toml --memory ~/spaniel-trial \
+  -q "Is there a worker in view?" --mode none
+```
+
+The default retention window is unlimited. Older pictures thin out after 60 days or sooner near the 500 GB picture limit. Use a fresh folder when testing shorter windows. Set `picture_memory = false` to keep answer history alone on a new run.
+
+| Command | What it reads |
+| --- | --- |
+| `vq history ~/spaniel-trial --last 1h` | Existing intervals, including the start and end of each stable answer |
+| `vq ask ~/spaniel-trial "Is there an orange vest?" --find "an orange vest"` | An index of stored images, followed by visual checks of up to 64 pictures |
+
+`ask` can return `yes`, `not found` or `unknown`. A search can miss events, split a long stay or confuse two similar objects. A positive result can include false matches. To check a long history, use a tighter `--last` window. Use a noun phrase with `--find` and a present-tense question about a single picture.
+
+## Troubleshooting
+
+| Symptom | First check |
+| --- | --- |
+| Models missing | Run `vq models` from the project directory. Use the same `--models-dir` for later commands. |
+| Long wait before playback | Default startup compiles the models. Use `--mode none` for a short experiment. |
+| Dropped frames | Check the summary on stderr. Close other GPU jobs and use the default compiled mode and 5 FPS. |
+| Memory error while asking | Stop the watcher first or add `--device cpu` to `vq ask`. Concurrent GPU search needs about 9 GB extra. CPU search is much slower. |
+| No alerts | Run without the pipe. Check the exact question text and whether the answer changed. Check the listener’s expected question in `examples/alerts.py`. |
+| Lost camera | The command exits on disconnection. Restart it and check the last event times. No automatic reconnect yet. |
+| Search misses a short event | Check the picture rate and try a closer crop. A higher rate only helps future recordings. |
+
+[Privacy and optional network requests](../SECURITY.md) · [Settings and limits](../settings.example.toml) · [Report a problem](../CONTRIBUTING.md)

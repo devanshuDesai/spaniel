@@ -1,6 +1,6 @@
 # Licenses of the models, the data, and the packages
 
-The code of this repository has the [Apache License 2.0](../LICENSE). The repository has no model weights, no pictures, and no videos. This page lists the parts that you download. On December 16, 2026, we read the license files of the original code of the first five models. The license of their weights comes from the model cards. For the other parts, the tables show what each one declares. This is not legal advice.
+The code of this repository has the [Apache License 2.0](../LICENSE). The demo footage and font have separate licenses. This page lists the parts that you download. On December 16, 2026, we read the license files of the original code of the first five models. The license of their weights comes from the model cards. For the other parts, the tables show what each one declares. This is not legal advice.
 
 ## Models
 
@@ -44,3 +44,19 @@ The scripts in `benchmarks` and `evals` download these videos to your computer. 
 | Clips of two public data sets on Hugging Face, for `evals/trial` and `evals/search/questions.py` | Different. Some have no clear statement. Use them for your own test only |
 
 `src/vqengine/low_bit_ranges` has numbers that we measured on the MEVA video.
+
+## Demo footage
+
+The [Intel IoT DevKit sample videos](https://github.com/intel-iot-devkit/sample-videos/tree/57978890822836f2b4743852f04f62fc511757e4) are distributed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [License text](media/CC-BY-4.0.txt).
+
+| Included clip | Source recording | Source interval |
+| --- | --- | --- |
+| `warehouse.mp4` | [worker-zone-detection.mp4](https://github.com/intel-iot-devkit/sample-videos/blob/57978890822836f2b4743852f04f62fc511757e4/worker-zone-detection.mp4) | 32–45 s |
+| `parking.mp4` | [car-detection.mp4](https://github.com/intel-iot-devkit/sample-videos/blob/57978890822836f2b4743852f04f62fc511757e4/car-detection.mp4) | 13–21 s |
+| `conveyor.mp4` | [fruit-and-vegetable-detection.mp4](https://github.com/intel-iot-devkit/sample-videos/blob/57978890822836f2b4743852f04f62fc511757e4/fruit-and-vegetable-detection.mp4) | 16–28 s |
+
+We trimmed, muted, resampled and re-encoded these clips. The animated previews in the README and wiki use excerpts from these recordings with overlays, rounded crops and reduced frame rates. The Spaniel dog logo was created for this project with OpenAI image generation. The example viewer marks regions selected by the color filters. These recordings are separate from the project's accuracy and speed evaluations. Intel has no affiliation with Spaniel.
+
+[Onboard review](../examples/start.html) references [FORMULA 1’s official YouTube recording](https://www.youtube.com/watch?v=o_g9IyVZNnU) in its original player or by direct link. No race footage is bundled, analyzed by the page or licensed under this project’s terms. [Sharing guidelines](https://www.formula1.com/en/toolbar/guidelines.html). This project is independent of Formula 1 and the FIA.
+
+The previews use Inter. The viewer uses a subset of [Inter](https://github.com/rsms/inter), copyright 2020 The Inter Project Authors, under the [SIL Open Font License 1.1](media/OFL.txt).

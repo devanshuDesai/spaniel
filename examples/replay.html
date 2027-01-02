@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spaniel · Video examples</title>
+<style>
+@font-face{font-family:Inter;src:url(../docs/media/Inter.woff) format("woff");font-weight:100 900}
+*{box-sizing:border-box}
+:root{--ink:#f4f5f8;--blue:#94d2ff;--muted:#9ca3ae;--line:#27292f;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace}
+body{font:16px/1.55 Inter,Arial,sans-serif;color:var(--ink);background:radial-gradient(ellipse 78% 46% at 35% 0%,#131924,transparent),#06070a;margin:0;color-scheme:dark}
+header{border-bottom:1px solid var(--line)}
+.wrap{max-width:1280px;margin:auto;padding:0 4%}
+header div,nav,.row,.brand,footer,.controls{display:flex;align-items:center}
+header div,.row,footer{justify-content:space-between;gap:16px}
+header div{height:70px}
+.brand{font-size:25px;font-weight:655;letter-spacing:-1.1px;gap:10px}
+nav{gap:26px}
+a{color:inherit;text-decoration:none}
+a:hover,button:hover{color:var(--blue)}
+button{font:inherit;cursor:pointer;color:inherit;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+nav a,nav button,.import,.action{font-size:14px;font-weight:530}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(36px,4.1vw,62px);line-height:1.07;letter-spacing:-.052em;font-weight:550;margin:44px 0 13px}
+p{color:var(--muted);max-width:75ch}
+.intro{font-size:18px;letter-spacing:-.025em}
+.tabs{display:flex;gap:30px;margin-top:32px;border-bottom:1px solid var(--line)}
+.tabs button{font-size:15px;font-weight:520;padding:0 0 13px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button[aria-pressed=true]{color:var(--blue);border-color:var(--blue)}
+.tabs .import{margin-left:auto;font-size:14px;color:var(--ink)}
+.tabs button:hover,.action,summary{color:var(--blue)}
+.grid{display:grid;grid-template-columns: minmax(0,1.86fr) minmax(280px,1fr);gap:4%;margin:28px 0}
+.feed{position:relative;background:#181818;aspect-ratio:16/9;border-radius:9px;overflow:hidden}
+video,canvas{display:block;width:100%;height:100%;position:absolute;inset:0}
+canvas{pointer-events:none}
+.controls{gap:12px;margin:15px 0 0}
+.controls button{min-width:22px;height:28px;display:grid;place-items:center}
+svg{display:block}
+.controls input{min-width:25px;width:100%;height:4px;accent-color:var(--blue);cursor:pointer}
+time,.mono,code{font:13px/1.5 var(--mono)}
+time{white-space:nowrap;font-variant-numeric:tabular-nums}
+.mono{color:var(--muted)}
+aside{padding-top:4px;min-width:0}
+h2{font-size:clamp(25px,2.5vw,38px);letter-spacing:-.045em;line-height:1.15;font-weight:525;margin:14px 0}
+output{overflow-wrap:anywhere;display:block;color:var(--blue);font-weight:530;line-height:1.15;letter-spacing:-.05em;font-size:clamp(46px,5vw,76px);min-height:1.15em;margin:8px 0 18px}
+#plot{position:relative;display:flex;align-items:end;gap:2px;height:60px;margin:0 0 22px}
+#plot button{height:100%;flex:1;display:flex;align-items:end}
+#plot span{width:100%;display:block;background:#2c3038;border-radius:1px}
+#plot .past span{background:#646b76}
+#plot .past.hit span,#plot button:hover span{background:var(--blue)}
+#plot i{height:100%;width:1.5px;position:absolute;pointer-events:none;top:0;background:var(--ink)}
+#plot i:before{content:'';width:6px;height:6px;border-radius:50%;position:absolute;background:inherit;left:-2px}
+.event{width:100%;border-top:1px solid var(--line);padding:11px 0;font-size:14px}
+.event span:last-child{color:var(--blue)}
+.note{font-size:14px;line-height:1.6}
+#message{color:#ff988b;font-size:14px}
+details{padding:19px 0;border-top:1px solid var(--line)}
+summary{list-style:none;font-size:16px;font-weight:550;cursor:pointer}
+summary:before{content:'+';display:inline-block;width:23px}
+details[open] summary:before{content:'−'}
+details p,details pre{margin-top:12px}
+pre{background:#10141b;border-radius:6px;padding:16px;display:flex;align-items:start;gap:20px;justify-content:space-between;overflow:auto}
+code{overflow-wrap:anywhere;white-space:pre-wrap}
+footer{border-top:1px solid var(--line);padding:24px 0;font-size:13px;color:var(--muted);flex-wrap:wrap}
+footer a{text-decoration:underline}
+#offset{width:74px;border:1px solid #bbb;padding:5px;border-radius:4px}
+@media(max-width:800px){.grid{grid-template-columns:1fr;gap:20px}aside{display:grid;grid-template-columns:1fr auto;column-gap:20px;align-items:center}aside>*{grid-column:1/-1}h2{grid-column:1;grid-row:2;overflow-wrap:anywhere}output{grid-column:2;grid-row:2;margin:4px 0}#plot{height:45px}.wrap{padding:0 5%}h1{margin-top:28px}.intro{font-size:16px}.tabs{gap:16px;margin-top:22px}.tabs button{font-size:14px}.tabs .import{font-size:13px}.brand{font-size:22px}nav{gap:16px}header div{height:60px}}
+@media(max-width:520px){.tabs{gap:12px}.tabs button{font-size:13px}.tabs .import{font-size:12px}.tabs .extra{display:none}nav a,nav button{font-size:13px}time{font-size:12px}.controls{gap:8px}.intro{font-size:15px}h2{font-size:23px}h1{font-size:34px}.brand{gap:6px}}
+
+.feed{box-shadow:0 12px 55px #0005;border-radius:17px}
+h1{font-weight:620;letter-spacing:-.055em}
+h1 span{background:linear-gradient(112deg,#a9d9ff,#e0e5fc);color:transparent;background-clip:text}
+nav,.tabs .import{color:#b2b8c3}
+.grid{margin:25px 0 14px}
+#prompts{display:grid;gap:5px;margin-top:14px}
+#prompts button{display:flex;align-items:center;gap:14px;padding:9px 14px;color:#a7afbd;font-size:16px;letter-spacing:-.02em;text-align:left;border:1px solid transparent;border-radius:10px}
+#prompts button:before{content:'';height:10px;width:10px;flex:none;border:1px solid #686f7a;border-radius:50%}
+#prompts button[aria-pressed=true]{color:#ecf5ff;border-color:#30475a;background:#111c27}
+#prompts button[aria-pressed=true]:before{background:#9cd6ff;border-color:transparent;box-shadow:0px 0px 12px #77ceff80}
+#prompts button:hover{color:#fff}
+output{font-size:clamp(48px,5.9vw,94px)}
+#metric{font-size:14px;color:#bec7d7;letter-spacing:-.01em;font-variant-numeric:tabular-nums;margin-bottom:6px}#metric:empty{display:none}
+#source{font:500 13px Inter,Arial,sans-serif;color:#c6cdd7}
+#source:before{content:'';display:inline-block;background:#9cf2be;width:8px;height:8px;border-radius:50%;margin-right:9px}
+#explain{margin:0 0 22px;max-width:94ch}
+#write{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:18px 0}
+#write input,#write select{background:#141820;font:inherit;border:1px solid #353b45;color:white;padding:10px;border-radius:8px;max-width:100%}
+#write input{flex:1;min-width:min(100%,275px)}
+#write button{font-weight:550;color:var(--blue)}
+#editnote{font-size:14px;color:var(--blue)}
+#events{max-height:282px;overflow:auto}
+@media(max-width:800px){#prompts{gap:1px;margin:10px 0 0}#prompts button{padding:7px 10px;font-size:14px}#events{max-height:174px}#plot{margin-bottom:14px}.grid{margin-top:18px}h2{font-size:21px}output{font-size:34px}nav{gap:13px}header .wrap{gap:6px}}
+@media(max-width:520px){.github{display:none}.tabs{justify-content:space-between;gap:2px}.tabs .import{margin-left:0}.brand{font-size:20px}.intro{font-size:14px}h1{font-size:clamp(26px,8vw,36px)}}
+</style>
+<header><div class="wrap">
+<a class="brand" href="https://github.com/devanshuDesai/spaniel">
+<img src="../docs/media/spaniel.png" alt="" width="36" height="36">Spaniel</a>
+<nav><a href="start.html" target="_blank" rel="noopener">Onboard ↗</a><button id="guide">Quickstart</button><a class="github" href="https://github.com/devanshuDesai/spaniel">GitHub ↗</a></nav>
+</div></header>
+<main class="wrap">
+<h1>Same footage. <span>New question.</span></h1>
+<p class="intro">Switch questions while the clip plays, or pause to compare answers on the same frame.</p>
+<div class="tabs" role="group" aria-label="Recording">
+<button aria-pressed="true">Warehouse</button><button aria-pressed="false">Parking lot</button><button aria-pressed="false">Conveyor</button>
+<button class="import" title="Import vq watch JSON lines">Load<span class="extra"> run</span> ↑</button>
+<input type="file" id="file" accept=".json,.jsonl,.txt" hidden>
+</div>
+<div id="message" role="alert"></div>
+<section class="grid">
+<div>
+<div class="feed"><video playsinline loop muted preload="auto" aria-label="Camera recording"></video><canvas width="960" height="540" aria-hidden="true"></canvas></div>
+<div class="controls">
+<button id="toggle" aria-label="Play"></button>
+<input type="range" min="0" step="0.01" value="0" aria-label="Playback time">
+<time id="clock"></time>
+<button id="replay" aria-label="Restart" title="Restart">
+<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4v6h6M4 9a9 9 0 1 1 0 7"/></svg></button></div>
+<div id="prompts" role="group" aria-label="Question presets"></div>
+</div>
+<aside>
+<div class="row"><span class="mono" id="source"></span><button class="action" id="reset" hidden>Reset</button></div>
+<h2></h2>
+<output></output>
+<div id="metric"></div>
+<div id="plot" role="group" aria-label="Answer timeline"></div>
+<div id="events"></div>
+</aside>
+</section>
+<div id="alignment" hidden><label>First answer at <input type="number" step=".1" min="0" id="offset" value=".4"> seconds</label>
+<p class="note">Adjust to align the first change with playback. The CLI logs wall time, so the initial offset is an estimate.</p></div>
+<p id="explain" class="note"></p>
+<details id="setup" open><summary>Ask your own question on your GPU</summary>
+<form id="write">
+<select id="kind" aria-label="Answer format"><option value="-q">Yes or no</option><option value="--count">Count</option><option value="--choice">Choice</option></select>
+<input id="ask" required maxlength="250" placeholder="Ask about this camera" aria-label="Your question">
+<input id="choices" hidden placeholder="red, blue, cannot tell" aria-label="Comma-separated options">
+<button type="submit">Build command →</button></form>
+<div id="editnote" role="status"></div>
+<p class="note">From a Spaniel checkout with the models installed, run the command below. To measure something else while the stream runs, save a new question in the text file after launch. Select Load run and open the resulting file to replay your answers locally.</p>
+<pre><code></code><button class="action" id="copy">Copy</button></pre>
+</details>
+<details id="install"><summary>Install Spaniel</summary>
+<p class="note">Linux, NVIDIA GPU, Python 3.11+, FFmpeg and 10.2 GB for the model files. Tested on an RTX 5090.</p>
+<pre><code>git clone https://github.com/devanshuDesai/spaniel
+cd spaniel
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[engine]"
+vq models</code></pre></details>
+<details><summary>How to read the timeline</summary>
+<p class="note">One bar represents 200 ms. Parking time and conveyor passes are calculated from the stable answers up to the playhead. Higher bars show larger counts, a positive answer or a different choice. Brackets show the color regions before stabilization. The answer can lag behind them because Spaniel waits for several votes. Click a change to pause on that frame.</p>
+<p class="note">The CPU examples are tuned to these cameras. Their brackets are hidden when you import a model log. Your log stays in this browser. Switching questions or feeds clears the import. Load one question at a time.</p>
+</details>
+<footer><span>Footage adapted from <a href="https://github.com/intel-iot-devkit/sample-videos">Intel IoT DevKit</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · Trimmed and muted</span>
+<a href="https://github.com/devanshuDesai/spaniel/wiki">Documentation ↗</a></footer>
+</main>
+<script src="samples.js"></script>
+<script>
+const $=q=>document.querySelector(q), video=$('video'), box=$('canvas').getContext('2d');
+const tabs=[...document.querySelectorAll('.tabs button[aria-pressed]')], names=Object.keys(samples);
+const sources=['../docs/media/warehouse.mp4','../docs/media/parking.mp4','../docs/media/conveyor.mp4'];
+const fmt=s=>'00:'+Math.max(s,0).toFixed(2).padStart(5,'0');
+const label=v=>v==null?'—':String(v).charAt(0).toUpperCase()+String(v).slice(1);
+let preset=0, draft=null, index=0, series=[], custom=null, playhead, bars=[], current=-1, version=0;
+function jump(sec,play=false){
+  video.currentTime=sec;
+  if(play) video.play().catch(()=>{}); else video.pause();
+  update();
+}
+function questionInfo(){return draft || samples[names[index]].presets[preset]}
+function update(){
+  if(!series.length)return;
+  const t=video.currentTime, pos=Math.min(series.length-1,Math.floor(t*5+1e-6));
+  $('input[type=range]').value=t;
+  $('#clock').textContent=fmt(t)+' / '+fmt(series.length/5);
+  playhead.style.left=Math.min(100,500*t/series.length)+'%';
+  if(pos===current)return;
+  current=pos;
+  $('output').textContent=label(series[pos].answer);
+  $('output').style.color=series[pos].answer==='orange'?'#ff854d':series[pos].answer==='yes'?'#93efba':'';
+  // Derived from answer transitions up to the playhead, including imported logs.
+  const history=series.slice(0,pos+1);
+  let metric='';
+  if(!draft && index===2){
+    const hits=history.flatMap((f,i)=>f.answer==='yes' && history[i-1]?.answer!=='yes'?[i]:[]);
+    metric='Passes so far · '+hits.length;
+    if(hits.length>1)metric+='   /   '+((hits.at(-1)-hits.at(-2))/5).toFixed(1)+' s apart';
+  }else if(!draft && index===1){
+    const active=history.slice(0,-1).filter(f=>f.answer && !['no','no car'].includes(f.answer));
+    metric='Time in view · '+(active.length/5).toFixed(1)+' s';
+  }
+  $('#metric').textContent=metric;
+  bars.forEach((b,i)=>b.classList.toggle('past',i<=pos));
+  box.clearRect(0,0,960,540);
+  if(!custom && !draft && preset>0){
+    box.strokeStyle='white';box.lineWidth=2;box.setLineDash([8,6]);box.beginPath();
+    if(index===0 && preset===2){box.moveTo(200,540);box.lineTo(490,250)}
+    if(index===1){for(const y of [180,360]){box.moveTo(0,y);box.lineTo(960,y)}}
+    if(index===2){box.moveTo(480,0);box.lineTo(480,540)}
+    box.stroke();box.setLineDash([]);
+    if(index===0 && preset===1)return;
+  }
+  for(let [x,y,X,Y] of series[pos].regions||[]){
+    if(index===0)Y=Math.min(Y,y+(X-x)+4);
+    for(const [a,u] of [[Math.max(5,x*2-10),1],[Math.min(955,X*2+10),-1]])
+      for(const [b,v] of [[Math.max(5,y*2-10),1],[Math.min(535,Y*2+10),-1]]){
+        box.beginPath();box.moveTo(a+12*u,b);box.lineTo(a,b);box.lineTo(a,b+12*v);
+        box.strokeStyle='#171819';box.lineWidth=5;box.stroke();box.strokeStyle='white';box.lineWidth=2;box.stroke();
+      }
+  }
+}
+function draw(){
+  const name=names[index], {presets,frames}=samples[name];
+  const [question,flag,choices]=questionInfo();
+  $('#prompts').replaceChildren(...presets.map(([title],i)=>{
+    const b=document.createElement('button');
+    b.type='button'; b.textContent=title;b.setAttribute('aria-pressed',!draft && i===preset);
+    b.onclick=()=>{preset=i;draft=custom=null;version++;$('#message').textContent='';draw();$('#prompts').children[i].focus({preventScroll:true})};
+    return b;
+  }));
+  const offset=Number($('#offset').value);
+  series=custom?frames.map((_,i)=>({answer:custom.filter(e=>e.at+offset<=i/5+1e-6).at(-1)?.answer??null})):frames.map(f=>({...f,answer:draft?null:preset?f.other[preset-1]:f.answer,regions:draft?[]:f.regions}));
+  $('h2').textContent=question;
+  $('#reset').hidden=!custom && !draft;$('#alignment').hidden=!custom;
+  $('#source').textContent=custom?'Imported run':draft?'Waiting for your log':'CPU replay   ·   5 fps';
+  const method=[['Counted from separate yellow hard hats.','Orange pixels are a proxy for vest color.','Tape position is estimated from the helmets and a floor calibration. Feet near the line are ambiguous.'],['Red pixels identify the vehicle.','The center of the red region determines the vertical third.'],['A tall crown triggers the filter.','The crown’s leading edge must reach the center line.']][index][preset];
+  $('#explain').textContent=custom?'Showing stable answers from your local log, sampled at 5 fps.':draft?'Run the generated command, then choose Load run. Custom questions require the vision model.':method+' These presets use camera-specific filters and Spaniel’s answer rules. Run the model below to compare.';
+  $('#ask').value=question;$('#kind').value=flag;$('#choices').value=choices.join(', ');$('#choices').hidden=flag!=='--choice';
+  $('#editnote').textContent=draft?'Command ready. The browser only plays back results.':'';
+  const line=({'-q':'yes','--count':'count','--choice':'choice'})[flag]+' '+question+(choices.length?' '+choices.join(', '):'');
+  const quoted="'"+line.replaceAll("'","'\\''")+"'";
+  $('code').textContent="questions=$(mktemp)\nprintf '%s\\n' "+quoted+' > "$questions"\necho "Edit $questions while watching"\nvq watch docs/media/'+name+'.mp4 --mode none --questions-file "$questions" > '+name+'.jsonl';
+  $('#plot').replaceChildren();$('#events').replaceChildren();
+  $('#copy').textContent='Copy';let prev=null;
+  bars=series.map(({answer},i)=>{
+    const button=document.createElement('button'), tip=fmt(i/5)+'  '+label(answer);
+    button.title=tip;button.setAttribute('aria-label',tip);button.tabIndex=-1;
+    const mark=document.createElement('span');
+    const num=answer==='yes'?2:choices.length?(choices.indexOf(answer)+1)*2/choices.length:Number(answer)||0;
+    mark.style.height=(answer==null?4:17+Math.min(2,num)*31)+'%';
+    if(num>0)button.className='hit';
+    button.append(mark);button.onclick=()=>jump(i/5);$('#plot').append(button);
+    if(prev!==answer){
+      const event=document.createElement('button');event.className='event row';
+      const stamp=document.createElement('time');stamp.textContent=fmt(i/5);
+      const text=document.createElement('span');text.textContent=label(answer)+'  →';
+      event.append(stamp,text);event.onclick=button.onclick;$('#events').append(event);
+    }
+    prev=answer;
+    return button;
+  });
+  playhead=document.createElement('i');$('#plot').append(playhead);
+  $('input[type=range]').max=series.length/5;
+  current=-1;update();
+}
+function select(i,autoplay=true){
+  index=i;preset=i===0?0:1;draft=custom=null;version++;$('#message').textContent='';
+  tabs.forEach((t,j)=>t.setAttribute('aria-pressed',i===j));
+  video.pause();video.onloadedmetadata=()=>jump([3.15,2.6,4.28][i],autoplay);
+  video.src=sources[i];draw();
+}
+$('#kind').onchange=()=>$('#choices').hidden=$('#kind').value!=='--choice';
+$('#write').onsubmit=e=>{
+  e.preventDefault();
+  const q=$('#ask').value.trim(), flag=$('#kind').value;
+  const options=flag==='--choice'?$('#choices').value.split(',').map(s=>s.trim()).filter(Boolean):[];
+  if(!q || (flag==='--choice' && (q==='?' || q.includes(' Options: ') || options.length<2 || options.length>16 || options.some(o=>o.includes('; ')) || new Set(options).size!==options.length || q.indexOf('?')!==q.length-1))){
+    $('#editnote').textContent='Check the question. For choices, end it with a question mark and give 2–16 distinct comma-separated options.';return;
+  }
+  draft=[q,flag,options];custom=null;version++;video.pause();draw();
+};
+$('#file').onchange=async event=>{
+  const file=event.target.files[0];if(!file)return;
+  event.target.value='';const original=version;
+  try{
+    if(file.size>1e6)throw Error();
+    const [q,flag,choices]=questionInfo(),rows=(await file.text()).trim().split(/\r?\n/).map(line=>JSON.parse(line)).filter(r=>r.question===q);
+    const start=Date.parse(rows[0].time);
+    const changes=rows.map(r=>({at:(Date.parse(r.time)-start)/1000,answer:r.answer}));
+    if(changes.some((r,i)=>!Number.isFinite(r.at)||(i&&r.at<changes[i-1].at)||r.at>series.length/5||
+        (r.answer!==null&&!(flag==='--count'?/^[0-9]$/.test(r.answer):choices.length?choices.includes(r.answer):['yes','no'].includes(r.answer)))))throw Error();
+    if(original!==version)return;
+    custom=changes;$('#offset').value='0.4';$('#offset').max=series.length/5;
+    $('#message').textContent='';draw();jump(.4);
+  }catch{$('#message').textContent='Choose a JSONL log from the command below for the current clip.'}
+};
+$('#offset').oninput=draw;
+$('.import').onclick=()=>$('#file').click();
+$('#reset').onclick=()=>{custom=draft=null;draw()};
+$('#replay').onclick=()=>jump(0,true);
+$('input[type=range]').oninput=e=>jump(Number(e.target.value));
+$('#toggle').onclick=()=>video.paused?video.play():video.pause();
+function icon(){
+  const paused=video.paused;
+  $('#toggle').setAttribute('aria-label',paused?'Play':'Pause');
+  $('#toggle').innerHTML='<svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="'+(paused?'M6 3L21 12L6 21Z':'M5 4H10V20H5ZM14 4H19V20H14Z')+'"/></svg>';
+}
+icon();video.onplay=icon;video.onpause=icon;video.ontimeupdate=update;
+video.onerror=()=>$('#message').textContent='Load the full checkout in a browser with H.264 support.';
+$('#guide').onclick=()=>{$('#install').open=true;$('#install').scrollIntoView()};
+$('#copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('code').textContent);$('#copy').textContent='Copied'}
+  catch{window.getSelection().selectAllChildren($('code'));$('#copy').textContent='Selected'}
+};
+function render(){if(!video.paused)update();requestAnimationFrame(render)}
+async function start(){
+  if(location.protocol.startsWith('http')){
+    await Promise.all(sources.map(async(src,i)=>{
+      if(src.startsWith('data:'))return;
+      const response=await fetch(src);if(!response.ok)throw Error();
+      sources[i]=URL.createObjectURL(await response.blob());
+    }));
+  }
+  tabs.forEach((tab,i)=>tab.onclick=()=>select(i));
+  select(0,!matchMedia('(prefers-reduced-motion: reduce)').matches);
+  render();
+}
+start().catch(()=>$('#message').textContent='Open the replay from a complete checkout with docs/media.');
+</script>
+</html>

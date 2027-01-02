@@ -1,7 +1,13 @@
 Spaniel
 Copyright 2026 The Spaniel contributors
 
-This repository has no model weights, no pictures, and no videos. `vq models` downloads the models from their own repositories.
+The recordings in docs/media and the animated previews are adapted from Intel IoT DevKit sample-videos
+(https://github.com/intel-iot-devkit/sample-videos), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+Changes include trimming, muting, re-encoding, resampling, cropping and adding graphics. See docs/licenses.md for exact sources.
+Inter (subset), Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter), SIL OFL 1.1.
+License texts are included in docs/media.
+
+No model weights are included. `vq models` downloads the models from their own repositories.
 src/vqengine/models.lock.json has the revision and the license of each of these models. docs/licenses.md explains the licenses.
 
 src/vqengine/low_bit_ranges has numbers that were measured on videos of the MEVA data set by Kitware Inc. and IARPA

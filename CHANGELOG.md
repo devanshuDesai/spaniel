@@ -6,6 +6,12 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The vers
 
 ### Added
 
+- `vq watch --questions-file` reloads plain-text questions during playback. Unchanged questions keep their votes.
+- Seven replay presets, an interactive race-start review and an onboard listener for authorized recordings.
+
+- Three real camera recordings, animated README examples and an [offline viewer](examples/README.md) for CPU examples and local model logs.
+- A [CLI guide](docs/guide.md) covering change events, history and troubleshooting.
+
 - The command `vq`: `models`, `watch`, `ask`, and `history`.
 - The package `vqengine`, with the engine, and the package `vqcore`, with the rules and the stores.
 - `benchmarks` for speed, and `evals` for accuracy. The [wiki](../../wiki) has the results.

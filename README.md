@@ -1,129 +1,127 @@
-# Spaniel
+<p align="center">
+  <img src="docs/media/spaniel.png" alt="Spaniel mascot" width="116">
+</p>
 
-[![tests](../../actions/workflows/tests.yml/badge.svg)](../../actions/workflows/tests.yml)
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+<h1 align="center">Spaniel</h1>
 
-The open, local alternative to Span-03. Spaniel watches live video on your own GPU, answers questions in plain English, and remembers what it saw.
+<p align="center">
+  <strong>Ask your camera a question. Get a JSON event when the answer changes.</strong><br>
+  Real-time video analysis on your own GPU. Free and open source.
+</p>
 
-- **Live:** "Is there a person at the door?" gets a running answer, on 5 or more frames each second.
-- **Past:** "Was there a white truck?" searches stored pictures, also for a question that nobody asked at that time.
-- **Local:** by default, the video stays on your computer. [SECURITY.md](SECURITY.md) names the exceptions.
-- **Free and open source:** the code and the default models have the Apache License 2.0.
+<p align="center">
+  <a href="#try-the-replay"><strong>Try it</strong></a> &nbsp;·&nbsp;
+  <a href="#quickstart">Quickstart</a> &nbsp;·&nbsp;
+  <a href="https://github.com/devanshuDesai/spaniel/wiki">Docs</a> &nbsp;·&nbsp;
+  <a href="#performance">Benchmarks</a>
+</p>
 
-[Span-03](https://www.respan.ai/blog/introducing-span-3) is a closed model of Respan. Spaniel has no connection to Respan.
+[![One warehouse feed. The question changes from counting two workers to checking their orange vests to watching both cross the tape. The last answer changes from no to yes.](docs/media/watch.webp)](#try-the-replay)
 
-> **State: alpha.** The engine works on an RTX 5090. No one has tested it on a card with 16 GB. There is no server, no API, and no user interface yet, only the command `vq`.
+Your kitchen camera sees motion every time someone makes coffee. You only want a ping when the cat gets on the counter.
 
-## Start
+```bash
+vq watch rtsp://camera/stream \
+  -q "Is a cat on the kitchen counter?"
+```
 
-You need Linux, an NVIDIA GPU, Python 3.11 or later, and `ffmpeg`. The models need 10.2 GB of disk.
+Spaniel watches a camera or video file, waits for several frames to agree, and writes one line per change. Pipe those lines into a script for [one alert per visit](examples/README.md#home-camera).
+
+- **Change the rule midstream.** Edit a text file to switch from counting workers to checking which side of a line they’re on. The camera keeps running.
+- **Ask something you missed.** Enable local memory and search yesterday’s pictures for a question you only thought of today.
+- **Keep footage private.** After setup, the default models run locally. No API key or hosted inference service required. You choose whether to save images.
+
+## Try the replay
+
+**No installation or GPU required.** [Download the project ZIP](https://github.com/devanshuDesai/spaniel/archive/refs/heads/main.zip), unzip it, and open `examples/replay.html` in your browser.
+
+Pause **Warehouse** at **5.6 s**. Switch between the three questions below the video. Two workers, orange vests, one on each side of the tape. Press play and see the last answer flip at **8.2 s**.
+
+[![Two CPU replays measure how long a red car stays in frame and the interval between two pineapple crossings.](docs/media/measure.webp)](examples/README.md#replay)
+
+| Try next | What you can measure |
+| --- | --- |
+| [Parking lot](examples/README.md#replay) | Follow the red car through three zones and time how long it stays in view. |
+| [Conveyor](examples/README.md#replay) | Measure the time between two passes. The pineapple signal fires twice, 5.4 seconds apart. |
+| [Race start](examples/README.md#starting-grid) | Mark lights out and first movement on an F1 onboard. Use your own footage to flag a grid-line crossing for review. |
+
+The animations and seven replay presets use [real recordings](docs/licenses.md#demo-footage), camera-specific pixel rules and Spaniel’s answer filter. To ask your own questions, run the vision model below. You can load its answers in the same viewer.
+
+## Quickstart
+
+**Alpha** · Linux · NVIDIA GPU · Python 3.11+ · FFmpeg · 10.2 GB of model downloads
+
+The project benchmarks use an RTX 5090. A 16 GB card is still unverified. [Try the CPU examples](examples/README.md#cpu-baseline) if you’re evaluating the workflow first.
 
 ```bash
 git clone https://github.com/devanshuDesai/spaniel && cd spaniel
-```
-
-```bash
-python -m venv .venv && . .venv/bin/activate
-```
-
-```bash
-pip install -e ".[engine]"
-```
-
-```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[engine]"
 vq models
 ```
 
-Watch a file or a camera. Each start compiles the models, which takes one to two minutes on an RTX 5090. `--mode none` starts faster and runs slower.
+### 1. Watch a recording
+
+Run the model on the included 13-second warehouse clip. `--mode none` skips startup compilation for a short test.
 
 ```bash
-vq watch rtsp://camera/stream -q "Is there a person at the door?" --count "How many cars are there?" --memory ~/vq-memory
+vq watch docs/media/warehouse.mp4 --mode none \
+  --count "How many workers are visible?" \
+  --memory ~/spaniel-warehouse | tee warehouse.jsonl
 ```
 
-The folder of `--memory` has pictures from your camera. Keep it outside the repository.
-
-Each change of an answer is one line:
+A change looks like this. Counts are strings, and `null` means the current answer is unknown.
 
 ```json
-{"time": "2026-12-29T09:14:02.400-08:00", "question": "Is there a person at the door?", "answer": "yes", "p": 0.97}
+{"time":"2026-12-29T14:05:03.000+00:00","question":"How many workers are visible?","answer":"2","p":0.94}
 ```
 
-Ask about the past, also while `vq watch` runs. This command loads its own copy of the models in 16-bit, so it needs about 9 GB more GPU memory. With `--device cpu` it needs none, and it is much slower. The answer is `yes`, `not found`, or `unknown`, and never `no`: the search looks at some of the pictures, and not at all of them.
+Select **Warehouse → Load run** in the viewer to compare `warehouse.jsonl` with the footage. [How to interpret the frame score and timestamps](docs/guide.md#read-a-change)
+
+### 2. Ask about the past
+
+You counted workers. Were any wearing orange? `history` reads the counts you recorded. `ask` searches saved pictures for the new question.
 
 ```bash
-vq ask ~/vq-memory "Is there a white truck?" --find "a white truck" --last 24h
+vq history ~/spaniel-warehouse
+vq ask ~/spaniel-warehouse "Is anyone wearing an orange vest?" --find "an orange safety vest"
 ```
+
+`--memory` saves unencrypted pictures and answers locally. Leave it off for live answers alone. Search samples the pictures and can miss events. [Retention and privacy](docs/guide.md#choose-what-to-keep)
+
+### 3. Edit the question live
+
+Replace the RTSP address with your own camera. Open [examples/questions.txt](examples/questions.txt) in an editor while this runs.
 
 ```bash
-vq history ~/vq-memory --last 24h
+vq watch rtsp://camera/stream --questions-file examples/questions.txt
 ```
 
-`vq watch --help` shows the other options, for example questions with a list of answers.
+For a camera watching a sourdough starter, replace the file contents with the first line below. Add the next two and save while the camera runs.
 
-## Settings
+```text
+count How many jars are on the shelf?
+yes Is the dough above the blue tape on the left jar?
+choice What shape is the dough surface? domed, flat, sunken, cannot tell
+```
 
-Copy [settings.example.toml](settings.example.toml), and give it to `vq watch` with `--settings`.
+Spaniel checks the file before each frame. The count keeps its history while the new questions collect votes. You can watch up to eight questions per stream within the [prompt limits](docs/guide.md#change-questions-while-watching).
 
-- **Memory:** no time limit by default. You can set a window of 24 hours or more. Old pictures become fewer after 60 days, or when the disk limit (500 GB by default) comes near.
-- **Frame rate:** 5 to 30 frames each second. An event must be visible in 3 frames, which is 0.6 seconds at 5 frames each second. A higher rate finds shorter events.
+## Performance
 
-## Results
-
-Measured on one RTX 5090 with Qwen3-VL-4B in 16-bit, at 5 frames each second. All functions ran at the same time: 4 questions on each frame, tracks, questions about the past, short texts, and a second model that confirms events.
-
-| | |
+| Project measurement | Result |
 | --- | --- |
-| From a frame to its answers, median / 99th percentile | 32 / 39 ms |
-| Time that the engine is busy | 37% |
-| Answer to a question about the past, median / longest | 1.3 / 3.0 s |
+| [Live inference](https://github.com/devanshuDesai/spaniel/wiki/Speed-on-an-RTX-5090) | **32 ms median, 39 ms p99** from frame arrival to answers. Four questions per frame, 5 FPS, 2,950 frames, RTX 5090, Qwen3-VL-4B in 16-bit. |
+| [Search during that run](benchmarks/README.md) | **1.3 s median**, 3.0 s longest over 922 pictures. |
+| [Separate 24-hour search trial](https://github.com/devanshuDesai/spaniel/wiki/Search-accuracy) | At least one correct event on 48/55 positive questions. False positives on 14/165 negatives, or 18/171 including ambiguous cases. |
 
-A separate test asked about 24 hours of stored pictures, on a CPU:
+**Alert timing.** At 5 FPS, three consecutive votes span 400 ms before processing and delivery. Brief events can slip through. The CLI accepts one stream per process and exits on disconnect.
 
-- For 48 of 55 questions about things that occurred, the search found one correct event or more. The same answer can also have wrong events.
-- For 14 of 165 things that never occurred, it gave a wrong "yes", or for 18 of 171 if the unclear results count as wrong.
-- An AI model (Claude) wrote the questions and judged the answers. No person checked them, and one of the 55 has a wrong label.
+**Search quality.** The 24-hour trial used a second model on CPU. Claude wrote and graded the questions without human review. One label is known to be wrong. Even successful searches can include false matches. [How to test your camera](https://github.com/devanshuDesai/spaniel/wiki/Field-notes)
 
-The [wiki](../../wiki) has all results with their conditions, also the experiments that failed. [benchmarks](benchmarks/README.md) and [evals](evals/README.md) have the scripts. [docs/comparison.md](docs/comparison.md) compares the features with Span-03. No fair test of the two systems exists.
+## Explore the project
 
-## Known limits
+[CLI guide](docs/guide.md) · [Camera recipes](examples/README.md) · [Architecture](docs/architecture.md) · [Span-03 comparison](docs/comparison.md) · [Contributing](CONTRIBUTING.md)
 
-- **A card with 16 GB:** by estimate, only the experimental 4-bit mode is fast enough for the frames, and the time for questions about the past is short.
-- **`vq watch` does less than the engine can do.** Tracks, windows of several frames, short texts, and questions about the past inside the live run work only in the benchmarks today.
-- **`vq ask` uses a second model only with `--second-url`.** The results above used one. Without it, there are more wrong events.
-- **`vq ask` can show one long event as several short ones.** A search looks at 64 pictures at most. A thing that stays for a long time, for example a parked bus, can use all of them.
-- **Small, dark, or distant things** are often missed. Counts of distant persons are weak.
-- **`vq watch` stops when a camera disconnects.** It does not connect again by itself.
-- **One stream for each process.** Nobody tested two streams on one GPU.
-
-## Help wanted
-
-These have the most value for users. Open an issue before you start a large one.
-
-1. A result from another GPU, most of all from a card with 16 GB. `benchmarks/README.md` has the command.
-2. A new connection after a camera disconnects.
-3. The functions of the engine that `vq watch` does not have yet.
-4. A local API, so that other programs can get the answers.
-
-[CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up the tests and what a change needs. Read [SECURITY.md](SECURITY.md) before you use a real camera.
-
-## How it works
-
-One frame goes to the GPU one time. A vision-language model answers all questions together, a picture encoder makes the search vector, and a small set of rules makes a stable answer from several frames. All programs have fixed shapes and are compiled, so each frame needs the same time. [docs/architecture.md](docs/architecture.md) explains the parts.
-
-| Folder | Content |
-| --- | --- |
-| `src/vqcore` | The rules and the stores, without a model: stable answers, events, pictures, search, scheduler |
-| `src/vqengine` | The engine with the models, and the command `vq` |
-| `benchmarks` | Tests of speed, and equality tests against the original models |
-| `evals` | Tests of accuracy, with their questions |
-| `docs` | Architecture, comparison, and licenses of the models |
-
-## The name
-
-A spaniel is a dog that watches your home and lives with you. Ours is called Argos, after two figures in Greek myth: the giant with a hundred eyes, and the dog that recognized Odysseus after 20 years.
-
-## License
-
-[Apache License 2.0](LICENSE). `vq models` downloads the models from their own repositories, and each one has its own license. The default models all have Apache-2.0. [docs/licenses.md](docs/licenses.md) has the list. This is not legal advice.
-
-The engine uses [Qwen3-VL](https://github.com/QwenLM/Qwen3-VL), [TIPSv2](https://github.com/google-deepmind/tips), [OmDet-Turbo](https://github.com/om-ai-lab/OmDet), and [EdgeTAM](https://github.com/facebookresearch/EdgeTAM).
+[Apache 2.0](LICENSE) covers the code. [Models, recordings and fonts](docs/licenses.md) have their own terms. Spaniel is independent of Respan.
