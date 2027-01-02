@@ -72,7 +72,7 @@ function sameQuestion(a, b) {
 function refresh() {
   const locked = playing || busy;
   $("#run").disabled = !video.videoWidth || !Number.isFinite(video.duration) || (busy && !playing);
-  $("#run").textContent = playing ? "Pause" : elapsed >= duration() && elapsed ? "Replay" : stream ? "Resume" : "Run";
+  $("#run").textContent = playing ? "Pause" : stream ? "Resume" : elapsed >= duration() && elapsed ? "Replay" : "Run";
   for (const el of document.querySelectorAll("[data-clip], #reset, #seek, #settings, #load")) el.disabled = locked;
   $("#seek").disabled ||= !duration();
   let dirty = true;
@@ -198,6 +198,12 @@ async function finish() {
   }
 }
 
+async function complete() {
+  playing = false;
+  await finish();
+  $("#badge").textContent = "Complete";
+}
+
 async function reset(at = 0) {
   playing = false;
   clearTimeout(timer);
@@ -243,7 +249,11 @@ async function reconcile() {
   applied = stream.questions[0];
   if (version !== stream.version || nextSeq !== stream.nextSeq) clear();
   advance();
-  if (nextSeq !== stream.nextSeq) {
+  if (elapsed >= duration()) {
+    // Collect unresolved order verdicts before offering Replay, which clears the log.
+    status("The last frame reply was lost. The log has a gap.");
+    await complete();
+  } else if (nextSeq !== stream.nextSeq) {
     status("A frame reply was lost. The log has a gap. Resume at " + precise(elapsed) + ".");
   } else if (version !== stream.version) {
     status("The edit reply was lost. The engine is using “" + applied.text + "”.");
@@ -308,12 +318,6 @@ async function sample() {
     }
     await applyQueued();
     if (!playing) return;
-    if (elapsed >= duration()) {
-      playing = false;
-      await finish();
-      $("#badge").textContent = "Complete";
-      return;
-    }
     $("#badge").textContent = "Sampling · " + stream.frameRate + " fps";
     draw.clearRect(0, 0, overlay.width, overlay.height);
     if (Math.abs(video.currentTime - elapsed / 1000) > .0001) video.currentTime = elapsed / 1000;
@@ -332,9 +336,7 @@ async function sample() {
     const period = 1000 / stream.frameRate;
     advance();
     if (elapsed >= duration()) {
-      playing = false;
-      await finish();
-      $("#badge").textContent = "Complete";
+      await complete();
     } else {
       await applyQueued();
       if (playing) timer = setTimeout(sample, Math.max(0, period - (performance.now() - start)));
@@ -356,7 +358,7 @@ $("#run").onclick = async () => {
     refresh();
     return;
   }
-  if (elapsed >= duration()) await reset();
+  if (!stream && elapsed >= duration()) await reset();
   status();
   playing = true;
   sample();

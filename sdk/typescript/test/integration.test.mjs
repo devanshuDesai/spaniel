@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -141,6 +141,47 @@ test("latest keeps one waiting frame, reports skipped samples and breaks compari
   for await (const _packet of client.watch(source, q, { sampling: "latest" })) break;
   await assert.rejects(client.watch(join(dir, "missing.mp4"), q, { sampling: "latest" }).next(), /FFmpeg/);
   assert.equal((await client.health()).streams, 0);
+});
+
+test("latest drains buffered stdin and catches up to the live edge", async () => {
+  // One fragment per sample. Deliver seven seconds at once, then one at camera speed.
+  const mp4 = execFileSync("ffmpeg", [
+    "-v", "error", "-f", "lavfi", "-i", "color=red:s=320x180:r=5:d=6",
+    "-f", "lavfi", "-i", "color=blue:s=320x180:r=5:d=2",
+    "-filter_complex", "concat=n=2", "-g", "1", "-bf", "0",
+    "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "-",
+  ]);
+  const offsets = [];
+  for (let i = mp4.indexOf("moof"); i !== -1; i = mp4.indexOf("moof", i + 4)) offsets.push(i - 4);
+  assert.equal(offsets.length, 40);
+  const script = [
+    'import { Spaniel } from "@spaniel/client/node";',
+    'const client = new Spaniel(JSON.parse(process.argv[1]));',
+    'const samples = [];',
+    'for await (const p of client.watch("-", "Red?", {sampling: "latest"})) {',
+    '  samples.push([p.time_ms, p.dropped, p.answers.q1.value]);',
+    '  if (samples.length === 1) await new Promise(resolve => setTimeout(resolve, 300));',
+    '}',
+    'console.log(JSON.stringify(samples));',
+  ].join("\n");
+  const child = spawn(process.execPath, ["--input-type=module", "-e", script, JSON.stringify(options)],
+    { stdio: ["pipe", "pipe", "inherit"] });
+  const done = once(child, "close");
+  let output = "";
+  child.stdout.on("data", data => { output += data; });
+  child.stdin.write(mp4.subarray(0, offsets[35]));
+  for (let i = 35; i < 40; i++) {
+    await delay(200);
+    child.stdin.write(mp4.subarray(offsets[i], offsets[i + 1]));
+  }
+  child.stdin.end();
+  assert.equal((await done)[0], 0);
+  const samples = JSON.parse(output);
+  assert.equal(samples[0][2], true);
+  assert.equal(samples.at(-1)[2], false);
+  assert.equal(samples.reduce((count, [, dropped]) => count + dropped + 1, 0), 40);
+  assert.ok(samples.at(-1)[0] < 5000 && samples.length < 30, output);
+  assert.equal((await new Spaniel(options).health()).streams, 0);
 });
 
 // Let the real server finish the operation, then lose its reply at the caller.

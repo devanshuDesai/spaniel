@@ -143,6 +143,23 @@ async def check_recovery(page, port):
         assert recorded[0]["answers"]["live"]["question"] == "Edit during connect?"
         assert recorded[-1]["answers"]["live"]["question"] == "Did the edit arrive?"
         assert all(a["time_ms"] < b["time_ms"] for a, b in zip(recorded, recorded[1:]))
+
+        # The final frame was processed but its reply did not get into the log.
+        # Complete the order question and retain both the first frame and the end.
+        await page.locator("#seek").fill("12.6")
+        await page.locator("#kind").select_option("order")
+        failures.extend([("frame", "ok")] + [("frame", "drop")] * 3)
+        await run.click()
+        await expect(page.locator("#badge")).to_have_text("Complete")
+        await expect(page.locator("#message")).to_contain_text("reply")
+        await expect(page.locator("#evidence")).to_contain_text("Could not confirm both events")
+        await expect(run).to_have_text("Replay")
+        async with page.expect_download() as download:
+            await page.locator("#download").click()
+        packets = [json.loads(line) for line in (await (await download.value).path()).read_text().splitlines()]
+        assert [(p["kind"], p["seq"]) for p in packets] == [("frame", 0), ("end", 2)]
+        assert packets[1]["changes"][0]["evidence"]["reason"] == "insufficient_evidence"
+        assert not failures
         await page.locator("#reset").click()
     finally:
         release.set()

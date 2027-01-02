@@ -35,7 +35,7 @@ Try **Before / after** on **Parking lot** from the start. The suggested question
 
 **Open video** uses a file from your device. The page resizes frames to a maximum long edge of 1,600 pixels and sends JPEGs to the local service. Playback steps through samples at the configured rate or as fast as the model permits. It can lag wall time. A paused stream may expire. Press Run again to open a fresh stream if that happens.
 
-If you edit during a frame, the playground applies the latest submitted change after the frame finishes, even if you pause. A lost reply pauses playback while the app checks which question and frame the engine accepted. Review the status, then apply your draft or resume. A missing frame result leaves a gap in the export. Earlier results stay available.
+If you edit during a frame, the playground applies the latest submitted change after the frame finishes, even if you pause. A lost reply pauses playback while the app checks which question and frame the engine accepted. Review the status, then apply your draft or resume. A missing frame result leaves a gap in the export. Earlier results stay available. If the engine processed the final frame, the playground collects the end result before offering Replay.
 
 **Save JSONL** exports up to the most recent 5,000 result packets, including the question text and readings. Save before seeking, restarting or changing clips, which clears the session log. The service does not store a recording. [How to interpret the results](../../docs/api.md#results)
 

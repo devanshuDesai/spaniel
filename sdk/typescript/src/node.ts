@@ -1,6 +1,6 @@
 /** Node-only source adapter. FFmpeg runs on the caller's machine, outside the service. */
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { Spaniel as Client, type ConnectOptions, type Questions, type Result } from "./index.js";
 export * from "./types.js";
 export { Stream } from "./index.js";
@@ -14,7 +14,10 @@ async function* images(source: string, fps: number, signal?: AbortSignal, pace =
     yield await readFile(source, signal ? { signal } : {});
     return;
   }
-  const speed = pace && !source.includes("://") ? ["-re"] : [];
+  // Pace a recording for a live demo. Stdin, devices, FIFOs and network feeds
+  // must be free to drain any backlog that built up during model warmup.
+  const file = pace && source !== "-" && !source.includes("://") && await stat(source).then(info => info.isFile(), () => false);
+  const speed = file ? ["-re"] : [];
   const child = spawn("ffmpeg", [
     "-nostdin", "-v", "error", ...speed, "-i", source === "-" ? "pipe:0" : source,
     "-map", "0:v:0", "-map_metadata", "-1", "-an", "-vf", "fps=" + fps,
