@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import threading
+from io import BytesIO
 
 import pytest
 
@@ -98,7 +99,8 @@ def test_validation_and_boundaries():
             await reply(await http.post(path + "?" + bad, data=picture(), headers=PNG), 400, "invalid_request")
         await reply(await http.post(path, data=picture()), 415, "content_type")
         await reply(await http.post(path, data=b"bad", headers=PNG), 400, "invalid_request")
-        await reply(await http.post(path, data=b"0" * 4194305, headers=PNG), 413, "too_large")
+        with BytesIO(b"0" * 4194305) as oversized:
+            await reply(await http.post(path, data=oversized, headers=PNG), 413, "too_large")
         assert (await reply(await http.post(path, data=picture(), headers=PNG)))["seq"] == 0
         assert len(engine.readings) == 1
     scenario(run)

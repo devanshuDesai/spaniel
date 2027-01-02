@@ -35,9 +35,10 @@ class SourceFailed(RuntimeError):
 def print_without(address, lines):
     """The messages of ffmpeg, without the address of the camera: it can have a password, and a log keeps the messages."""
     login = address.partition("://")[2].rpartition("@")[0]
-    for line in lines:
-        text = line.decode(errors="replace").replace(address, "the camera")
-        print(text.replace(login, "…") if login else text, end="", file=sys.stderr, flush=True)
+    with lines:
+        for line in lines:
+            text = line.decode(errors="replace").replace(address, "the camera")
+            print(text.replace(login, "…") if login else text, end="", file=sys.stderr, flush=True)
 
 
 class LiveSource(threading.Thread):
@@ -75,8 +76,10 @@ class LiveSource(threading.Thread):
         cmd = ["ffmpeg", "-nostdin", "-v", "error", *decoder, *pace, "-i", str(video), "-vf", f"fps={fps},{shape}", *output, "-pix_fmt", "rgb24", "-"]
         camera = "://" in str(video)
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE if camera else None, bufsize=0, preexec_fn=(lambda: os.sched_setaffinity(0, others)) if others else None)
+        self.messages = None
         if camera:
-            threading.Thread(target=print_without, args=(str(video), self.proc.stderr), daemon=True).start()
+            self.messages = threading.Thread(target=print_without, args=(str(video), self.proc.stderr), daemon=True)
+            self.messages.start()
         try:
             fcntl.fcntl(self.proc.stdout, 1031, 1 << 20)             # F_SETPIPE_SZ: a larger pipe needs fewer reads
         except OSError:
@@ -133,7 +136,8 @@ class LiveSource(threading.Thread):
                     self.lock.notify()
         except Exception as e:
             with self.lock:
-                self.error = e
+                if not self.stop:
+                    self.error = e
                 self.lock.notify()
 
     def next(self, tick_s=None):
@@ -142,7 +146,7 @@ class LiveSource(threading.Thread):
         With `tick_s`, the result is None if no frame comes in this time, so the caller can do other work before it waits again."""
         with self.lock:
             self.since = self.since or now_ms()
-            while self.latest is None:
+            while self.latest is None and not self.stop:
                 if self.error:
                     raise self.error
                 left = self.wait_s - (now_ms() - self.since) / 1000
@@ -150,16 +154,26 @@ class LiveSource(threading.Thread):
                     raise SourceFailed(f"no frame from the source in {self.wait_s} seconds")
                 if not self.lock.wait(min(left, tick_s or left)) and tick_s:
                     return None
+            if self.stop:
+                raise Ended("the video source stopped")
             got, self.latest, self.since = self.latest, None, None
             return got
 
     def close(self):
-        self.stop = True
+        with self.lock:
+            self.stop = True
+            # A retained traceback can keep this reader, all its buffers and the
+            # session's memory writer alive through the next reconnect attempt.
+            self.error = None
+            self.lock.notify_all()
         self.proc.kill()
         self.proc.wait(10)
         self.free.put(0)                                      # the thread can wait for a buffer
         if self.is_alive():
             self.join(10)
+        self.proc.stdout.close()
+        if self.messages is not None:
+            self.messages.join(1)                             # stderr may itself be a slow pipe
 
 
 class FrameSource:
@@ -206,4 +220,6 @@ class FrameSource:
 
     def close(self):
         if self._proc is not None:
-            self._proc.kill()
+            with self._proc as proc:
+                proc.kill()
+            self._proc = None

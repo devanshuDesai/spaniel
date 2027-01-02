@@ -134,6 +134,7 @@ def test_the_decoder_keeps_no_frame_back(tmp_path):
     source.start()
     first = source.next()
     source.close()
+    assert source.proc.stdout.closed
     assert first[0] == 0 and first[1] - start < 2500
 
 
@@ -155,7 +156,91 @@ def test_a_video_of_any_size_gives_full_frames_and_then_its_end(tmp_path, size):
             source.free.put(i)
             n += 1
     source.close()
+    assert source.proc.stdout.closed
     assert n >= 4
+
+
+def test_decoder_failure_releases_buffers_before_next_attempt(tmp_path):
+    """A failed reader must not retain itself and its frame buffers until cyclic GC."""
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    import gc
+    import shutil
+    import weakref
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg is not installed")
+    from vqengine.source import LiveSource, SourceFailed
+
+    def attempt():
+        camera = LiveSource(tmp_path / "missing.mp4", loop=False, buffers=1, geometry=True)
+        try:
+            camera.start()
+            camera.next()
+        except SourceFailed:
+            pass
+        else:
+            pytest.fail("missing input should stop the decoder")
+        finally:
+            camera.close()
+        return weakref.ref(camera)
+
+    enabled = gc.isenabled()
+    gc.disable()
+    try:
+        reader = attempt()
+        assert reader() is None
+    finally:
+        if enabled:
+            gc.enable()
+
+
+def test_frame_source_closes_its_decoder(tmp_path):
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    import shutil
+    import subprocess
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg is not installed")
+    from vqengine.source import FrameSource
+    clip = tmp_path / "sample.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=320x180:r=5:d=1", "-bf", "0", str(clip)], check=True)
+    source = FrameSource(clip)
+    source.next()
+    decoder = source._proc
+    source.close()
+    source.close()
+    assert decoder.stdout.closed and decoder.returncode is not None
+
+
+def test_closing_an_idle_decoder_wakes_a_waiting_consumer(tmp_path, monkeypatch):
+    pytest.importorskip("torch")
+    pytest.importorskip("transformers")
+    import shutil
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg is not installed")
+    from vqengine.source import Ended, LiveSource
+
+    # With no reader thread yet, no frame or decoder error can notify the caller.
+    source = LiveSource(tmp_path / "missing.mp4", loop=False, buffers=1, wait_s=5)
+    entered, wait = threading.Event(), source.lock.wait
+
+    def wait_for_frame(seconds):
+        entered.set()
+        return wait(seconds)
+
+    monkeypatch.setattr(source.lock, "wait", wait_for_frame)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        waiting = pool.submit(source.next)
+        try:
+            assert entered.wait(2)
+        finally:
+            source.close()
+        with pytest.raises(Ended):
+            waiting.result(timeout=1)
+    source.close()
+    assert source.proc.stdout.closed and source.proc.returncode is not None
 
 
 @pytest.fixture
@@ -478,6 +563,7 @@ def test_the_messages_of_ffmpeg_do_not_have_the_password(capfd):
     with pytest.raises(SourceFailed, match="the decoder stopped"):
         source.next()
     source.close()
+    assert source.proc.stdout.closed and source.proc.stderr.closed
     text = ""
     for _ in range(50):                                       # a thread prints the messages
         text += capfd.readouterr().err
