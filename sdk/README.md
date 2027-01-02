@@ -82,7 +82,8 @@ Initialize libcurl before constructing `spaniel::stream camera(questions, port, 
 
 - Use a single writer per stream. Wait for each reply. The clients submit sequence and version numbers. If a frame reply is lost, resend the **same bytes, time and gap flag** before changing anything else.
 - `send` accepts one JPEG or PNG, an optional timestamp in milliseconds and a gap flag. For a camera, omit timestamps consistently to use arrival time. For files, supply strictly increasing capture times. Sample at the configured rate.
-- `replace` submits the whole question list. Unchanged IDs with identical settings retain their history. `disconnect` clears state after a camera change while leaving the session open. Go exports these methods with capital initials.
+- `replace` submits the whole question list. Unchanged IDs with identical settings retain their history. `disconnect` clears votes and partial comparisons while preserving the stream clock and moment cooldowns. Go exports these methods with capital initials.
+- After a lost edit reply, call `stream.refresh()` or `stream.Refresh(ctx)` in Go. This returns the active questions, version and next sequence, and updates the client’s counters. Check whether your edit landed before retrying. A refresh skips results for frames the server has processed. To recover a frame reply, retry that exact frame first. [Recovery guide](../docs/api.md#clocks-and-retries)
 - Read `answers` for raw measurements, `changes` for confirmed events. Closing the stream collects pending order verdicts. See [the result format](../docs/api.md#results) and [limits and errors](../docs/api.md#limits-and-errors).
 
 These four clients handle image requests. Your application owns capture, sampling and retry decisions. Use the [Python reader](../docs/python.md) or [CLI](../docs/reference.md) for automatic camera retries.
@@ -94,4 +95,16 @@ Install the [development dependencies](../CONTRIBUTING.md#set-up) and activate t
 ```bash
 python tests/native_smoke.py out/measure-go sdk/rust/target/debug/examples/measure \
   "java -cp out:/usr/share/java/gson.jar Measure" out/measure-cpp
+```
+
+To check recovery, use the commands below with the same build and a Java 17+ JDK. Each client loses five replies after the service processes its requests. The fixture checks for duplicate votes, stale prompts and leaked streams.
+
+```bash
+javac --release 17 -cp out:/usr/share/java/gson.jar -d out tests/native/Recovery.java
+g++ -std=c++17 -I sdk/cpp tests/native/recovery.cpp -o out/recover-cpp $(pkg-config --cflags --libs libcurl)
+python tests/native_smoke.py out/measure-go sdk/rust/target/debug/examples/measure \
+  "java -cp out:/usr/share/java/gson.jar Measure" out/measure-cpp --recovery \
+  "go -C sdk/go test -count=1 -run TestRecovery ." \
+  "cargo test --locked --manifest-path sdk/rust/Cargo.toml --test recovery -- --ignored" \
+  "java -ea -cp out:/usr/share/java/gson.jar Recovery" out/recover-cpp
 ```

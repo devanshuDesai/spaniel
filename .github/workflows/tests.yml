@@ -63,10 +63,14 @@ jobs:
           mkdir -p out
           (cd sdk/go && go vet ./... && go build -o ../../out/measure-go ./cmd/measure)
           cargo build --locked --manifest-path sdk/rust/Cargo.toml --example measure
-          javac --release 17 -cp /usr/share/java/gson.jar -d out sdk/java/*.java
+          javac --release 17 -cp /usr/share/java/gson.jar -d out sdk/java/*.java tests/native/Recovery.java
           g++ -std=c++17 -Wall -Wextra sdk/cpp/measure.cpp -o out/measure-cpp $(pkg-config --cflags --libs libcurl)
+          g++ -std=c++17 -Wall -Wextra -I sdk/cpp tests/native/recovery.cpp -o out/recover-cpp $(pkg-config --cflags --libs libcurl)
           python tests/native_smoke.py out/measure-go sdk/rust/target/debug/examples/measure \
-            "java -cp out:/usr/share/java/gson.jar Measure" out/measure-cpp
+            "java -cp out:/usr/share/java/gson.jar Measure" out/measure-cpp --recovery \
+            "go -C sdk/go test -count=1 -run TestRecovery ." \
+            "cargo test --locked --manifest-path sdk/rust/Cargo.toml --test recovery -- --ignored" \
+            "java -ea -cp out:/usr/share/java/gson.jar Recovery" out/recover-cpp
       - run: spaniel --help
       - run: spaniel serve --help
       - run: spaniel models --list

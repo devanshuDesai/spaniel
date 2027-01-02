@@ -1,9 +1,9 @@
 """Run the compiled client examples against one loopback server. See sdk/README.md."""
+import argparse
 import asyncio
 import json
 import os
 import shlex
-import sys
 import tempfile
 from pathlib import Path
 
@@ -52,13 +52,48 @@ async def verify(command, port, images, invalid):
     return packets
 
 
-async def main(commands):
-    if not commands:
-        raise SystemExit("pass a quoted command per client, omitting the input files")
+async def recover(command, port, frame, losses, engine):
+    # Lose the first reply and its successor, an edit, then two more frames.
+    # The client retries the first, refreshes, resets and edits respectively.
+    losses.extend([("frame", 0), ("frame", 1), ("update", 2), ("frame", 3), ("frame", 5)])
+    before = len(engine.readings)
+    env = os.environ | {"SPANIEL_PORT": str(port), "SPANIEL_TOKEN": "fixture-token", "SPANIEL_TEST_FRAME": str(frame)}
+    proc = await asyncio.create_subprocess_exec(*shlex.split(command), env=env)
+    try:
+        assert await asyncio.wait_for(proc.wait(), timeout=90) == 0, command
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+    assert not losses, (command, losses)
+    assert len(engine.readings) - before == 7, command
+    print(shlex.split(command)[0], "recovered lost results")
+
+
+async def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("commands", nargs="+", help="quoted client commands, omitting input files")
+    parser.add_argument("--recovery", nargs="+", default=[], help="optional per-language recovery tests")
+    args = parser.parse_args()
+    losses = []
+
+    @web.middleware
+    async def truncate(request, handler):
+        response = await handler(request)
+        if losses and response.status == 200:
+            body = json.loads(response.body)
+            if (body.get("kind"), body.get("seq")) == losses[0]:
+                # The service already committed the operation. Only the reply is damaged.
+                losses.pop(0)
+                return web.Response(body=b"{", content_type="application/json")
+        return response
+
     client = Client()
     engine = PixelEngine()
     client._runtime = Runtime(engine, shared=True)
-    runner = web.AppRunner(create_app(client, token="fixture-token"), access_log=None)
+    app = create_app(client, token="fixture-token")
+    app.middlewares.append(truncate)
+    runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     try:
         await web.TCPSite(runner, "127.0.0.1", 0).start()
@@ -71,9 +106,11 @@ async def main(commands):
                 images.append(frame)
             invalid = Path(folder) / "invalid.jpg"
             invalid.write_bytes(b"not an image")
-            results = await asyncio.gather(*(verify(command, port, images, invalid) for command in commands))
-        assert all(packets == results[0] for packets in results)
-        assert len(engine.readings) == 7 * len(commands)
+            results = await asyncio.gather(*(verify(command, port, images, invalid) for command in args.commands))
+            assert all(packets == results[0] for packets in results)
+            assert len(engine.readings) == 7 * len(args.commands)
+            for command in args.recovery:
+                await recover(command, port, images[0], losses, engine)
         health = await asyncio.to_thread(Remote(port=port, token="fixture-token").health)
         assert health["streams"] == 0
         print("All clients agree. No open streams.")
@@ -83,4 +120,4 @@ async def main(commands):
 
 
 if __name__ == "__main__":
-    asyncio.run(main(sys.argv[1:]))
+    asyncio.run(main())

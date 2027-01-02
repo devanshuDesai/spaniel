@@ -47,8 +47,14 @@ public final class Spaniel implements AutoCloseable {
         body.add("questions", questions);
         var created = request("POST", "", "application/json", body.toString().getBytes(StandardCharsets.UTF_8));
         url += "/" + created.get("id").getAsString();
-        seq = created.get("next_seq").getAsLong();
-        version = created.get("version").getAsLong();
+        adopt(created, "next_seq");
+    }
+
+    private JsonObject adopt(JsonObject reply, String next) {
+        long sequence = reply.get(next).getAsLong();
+        version = reply.get("version").getAsLong();
+        seq = sequence;
+        return reply;
     }
 
     private JsonObject request(String method, String path, String mime, byte[] data) throws IOException {
@@ -80,19 +86,23 @@ public final class Spaniel implements AutoCloseable {
         return result;
     }
 
+    /** Return current metadata and adopt its counters, skipping unacknowledged frame results. */
+    public JsonObject refresh() throws IOException {
+        return adopt(request("GET", "", null, null), "next_seq");
+    }
+
     /** Replace the full question set while retaining unchanged answers. */
     public JsonObject replace(JsonArray questions) throws IOException {
         var body = new JsonObject();
         body.add("questions", questions);
         body.addProperty("version", version);
         var result = request("PUT", "/questions", "application/json", body.toString().getBytes(StandardCharsets.UTF_8));
-        version = result.get("version").getAsLong();
-        return result;
+        return adopt(result, "seq");
     }
 
-    /** Clear all votes and evidence without closing the stream. */
+    /** Clear votes and partial comparisons without closing the stream. */
     public JsonObject disconnect() throws IOException {
-        return request("POST", "/gap", null, null);
+        return adopt(request("POST", "/gap?version=" + version, null, null), "seq");
     }
 
     /** Release the stream and collect unresolved temporal verdicts. */

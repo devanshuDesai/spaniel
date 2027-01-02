@@ -130,16 +130,40 @@ type Stream struct {
 	end          *Result
 }
 
+// Metadata is the server's snapshot of the active questions and counters.
+type Metadata struct {
+	ID        string     `json:"id"`
+	Version   int64      `json:"version"`
+	NextSeq   int64      `json:"next_seq"`
+	Questions []Question `json:"questions"`
+}
+
 func (c *Client) Connect(ctx context.Context, questions []Question) (*Stream, error) {
-	var created struct {
-		ID      string `json:"id"`
-		Version int64  `json:"version"`
-		Next    int64  `json:"next_seq"`
-	}
+	var created Metadata
 	if err := c.request(ctx, "POST", "", map[string]any{"questions": questions}, &created); err != nil {
 		return nil, err
 	}
-	return &Stream{client: c, path: "/" + created.ID, seq: created.Next, version: created.Version}, nil
+	return &Stream{client: c, path: "/" + created.ID, seq: created.NextSeq, version: created.Version}, nil
+}
+
+// Refresh recovers after an uncertain edit. It skips unacknowledged frame results.
+func (s *Stream) Refresh(ctx context.Context) (Metadata, error) {
+	if s.end != nil {
+		return Metadata{}, fmt.Errorf("spaniel: stream is closed")
+	}
+	var current Metadata
+	if err := s.client.request(ctx, "GET", s.path, nil, &current); err != nil {
+		return Metadata{}, err
+	}
+	// A default window_ms is returned as JSON null, decoded as zero in a map
+	// of integers. Omit it so the questions can be reused in Replace.
+	for _, q := range current.Questions {
+		if q.Filter["window_ms"] == 0 {
+			delete(q.Filter, "window_ms")
+		}
+	}
+	s.seq, s.version = current.NextSeq, current.Version
+	return current, nil
 }
 
 func (s *Stream) command(ctx context.Context, method, suffix string, body any) (Result, error) {
@@ -150,9 +174,9 @@ func (s *Stream) command(ctx context.Context, method, suffix string, body any) (
 	if err := s.client.request(ctx, method, s.path+suffix, body, &r); err != nil {
 		return Result{}, err
 	}
-	s.version = r.Version
+	s.version, s.seq = r.Version, r.Seq
 	if r.Kind == "frame" {
-		s.seq = r.Seq + 1
+		s.seq++
 	}
 	return r, nil
 }
@@ -172,9 +196,9 @@ func (s *Stream) Replace(ctx context.Context, questions []Question) (Result, err
 	return s.command(ctx, "PUT", "/questions", map[string]any{"questions": questions, "version": s.version})
 }
 
-// Disconnect clears evidence and votes, keeping this stream open.
+// Disconnect clears partial comparisons and votes, keeping this stream open.
 func (s *Stream) Disconnect(ctx context.Context) (Result, error) {
-	return s.command(ctx, "POST", "/gap", nil)
+	return s.command(ctx, "POST", fmt.Sprintf("/gap?version=%d", s.version), nil)
 }
 
 // Close releases the stream and returns any unresolved temporal verdict.

@@ -61,9 +61,15 @@ impl Stream {
         )?;
         let id = created["id"].as_str().ok_or("missing stream ID")?;
         stream.url.push_str(&format!("/{id}"));
-        stream.seq = created["next_seq"].as_u64().ok_or("missing sequence")?;
-        stream.version = created["version"].as_u64().ok_or("missing version")?;
+        stream.adopt(&created, "next_seq")?;
         Ok(stream)
+    }
+
+    fn adopt(&mut self, reply: &Value, next: &str) -> Result<()> {
+        let seq = reply[next].as_u64().ok_or("missing sequence")?;
+        let version = reply["version"].as_u64().ok_or("missing version")?;
+        (self.seq, self.version) = (seq, version);
+        Ok(())
     }
 
     fn request(&self, method: &str, path: &str, mime: &str, data: &[u8]) -> Result<Value> {
@@ -110,17 +116,27 @@ impl Stream {
         Ok(result)
     }
 
+    /// Return current metadata and adopt its counters, skipping unacknowledged frame results.
+    pub fn refresh(&mut self) -> Result<Value> {
+        let current = self.request("GET", "", "", &[])?;
+        self.adopt(&current, "next_seq")?;
+        Ok(current)
+    }
+
     /// Replace the full question set, preserving votes for unchanged entries.
     pub fn replace(&mut self, questions: &[Value]) -> Result<Value> {
         let data = serde_json::to_vec(&json!({"questions":questions, "version":self.version}))?;
         let result = self.request("PUT", "/questions", "application/json", &data)?;
-        self.version = result["version"].as_u64().ok_or("missing version")?;
+        self.adopt(&result, "seq")?;
         Ok(result)
     }
 
-    /// Clear votes and evidence while retaining this session and clock.
+    /// Clear votes and partial comparisons while retaining this session and clock.
     pub fn disconnect(&mut self) -> Result<Value> {
-        self.request("POST", "/gap", "", &[])
+        let path = format!("/gap?version={}", self.version);
+        let result = self.request("POST", &path, "", &[])?;
+        self.adopt(&result, "seq")?;
+        Ok(result)
     }
 
     /// Release the stream and return any unresolved before/after verdict.

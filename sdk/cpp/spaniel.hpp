@@ -45,6 +45,12 @@ class stream {
         if (code != CURLE_OK) throw std::runtime_error(curl_easy_strerror(code));
     }
 
+    void adopt(const json& reply, const char* next) {
+        const auto sequence = reply.at(next).get<std::uint64_t>();
+        version_ = reply.at("version").get<std::uint64_t>();
+        seq_ = sequence;
+    }
+
     json request(const char* method, const std::string& path, const std::string& mime = {}, std::string_view data = {}) {
         if (end_) throw std::logic_error("stream is closed");
         std::string reply;
@@ -87,8 +93,7 @@ public:
         if (token_.find_first_of("\r\n\0", 0, 3) != std::string::npos) throw std::invalid_argument("invalid token");
         auto created = request("POST", "", "application/json", json{{"questions", questions}}.dump());
         url_ += "/" + created.at("id").get<std::string>();
-        seq_ = created.at("next_seq").get<std::uint64_t>();
-        version_ = created.at("version").get<std::uint64_t>();
+        adopt(created, "next_seq");
     }
 
     // Omit time_ms for the server clock. Retry a lost reply with identical arguments.
@@ -101,14 +106,25 @@ public:
         return result;
     }
 
+    // Return current metadata and adopt its counters, skipping unacknowledged frame results.
+    json refresh() {
+        auto current = request("GET", "");
+        adopt(current, "next_seq");
+        return current;
+    }
+
     json replace(const json& questions) {
         auto body = json{{"questions", questions}, {"version", version_}};
         auto result = request("PUT", "/questions", "application/json", body.dump());
-        version_ = result.at("version").get<std::uint64_t>();
+        adopt(result, "seq");
         return result;
     }
 
-    json disconnect() { return request("POST", "/gap"); }
+    json disconnect() {
+        auto result = request("POST", "/gap?version=" + std::to_string(version_));
+        adopt(result, "seq");
+        return result;
+    }
 
     json close() {
         if (!end_) end_ = request("DELETE", "");
