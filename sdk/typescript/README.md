@@ -100,6 +100,8 @@ Read `result.answers[id]` for raw measurements, `result.changes` for transitions
 
 Use the `@spaniel/client` entry point with a bundler or import `dist/index.js` as an ES module. Keep `dist/types.js` and `dist/socket.js` beside it. Start the service with the exact origin of the browser app allowed. Keep private tokens out of bundled code. The [local playground](../../examples/studio/README.md) is a working example with video seeking, live edits, heatmap rendering and JSONL export.
 
+For portable cleanup, call `await stream.close()` in `finally` as shown above. Use `await using` only when the runtime supports `Symbol.asyncDispose`. TypeScript’s declarations provide types but do not install a browser polyfill.
+
 ## Verify
 
 Run `npm test` in this directory with FFmpeg on PATH and the Python environment for `.[engine,server]` active. The tests check the built types from a browser project without Node globals, then start a temporary loopback service with a scripted engine. No weights or API credentials are needed.
