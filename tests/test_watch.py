@@ -481,7 +481,7 @@ def test_the_messages_of_ffmpeg_do_not_have_the_password(capfd):
     text = ""
     for _ in range(50):                                       # a thread prints the messages
         text += capfd.readouterr().err
-        if "refused" in text:
+        if "refused" in text and "the camera" in text:       # the reader may deliver these lines separately
             break
         time.sleep(0.05)
     assert "refused" in text and "the camera" in text and "secret" not in text and "me:" not in text
