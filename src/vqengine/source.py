@@ -43,7 +43,7 @@ def print_without(address, lines):
 class LiveSource(threading.Thread):
     """Reads frames from ffmpeg in real time. The worker gets the newest frame, and a frame that waits too long is dropped."""
 
-    def __init__(self, video, gpu=None, cores=None, others=None, buffers=5, wait_s=30, fps=5, loop=True):
+    def __init__(self, video, gpu=None, cores=None, others=None, buffers=5, wait_s=30, fps=5, loop=True, geometry=False):
         """`gpu`: the number of the GPU that decodes, or None for the CPU. `cores`: the cores of the engine. This thread runs on the
         last one. `others`: the cores for the decoder process. `loop`: start a file again at its end. An address (rtsp://…) gives its own pace."""
         super().__init__(daemon=True)
@@ -51,6 +51,8 @@ class LiveSource(threading.Thread):
         size = SIZE[0] * SIZE[1] * 3
         self.memory = [torch.empty(*SIZE, 3, dtype=torch.uint8, pin_memory=torch.cuda.is_available()) for _ in range(buffers)]
         self.views = [memoryview(m.numpy()).cast("B") for m in self.memory]
+        self.geometry, self.shapes = geometry, [SIZE] * buffers
+        self.scratch = memoryview(bytearray(size)) if geometry else None
         self.free, self.size, self.cores = queue.SimpleQueue(), size, cores
         for i in range(buffers):
             self.free.put(i)
@@ -62,8 +64,15 @@ class LiveSource(threading.Thread):
         video = "pipe:0" if str(video) == "-" else str(video)
         pace = [] if "://" in video else ["-re", *(["-stream_loop", "-1"] if loop and video != "pipe:0" else [])]
         h, w = SIZE                                           # a 1080p picture stays as it is. Another size keeps its shape and gets black borders
-        shape = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
-        cmd = ["ffmpeg", "-nostdin", "-v", "error", *decoder, *pace, "-i", str(video), "-vf", f"fps={fps},{shape}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+        shape = f"scale={w}:{h}:force_original_aspect_ratio=decrease"
+        if geometry:
+            # PPM carries the actual scaled width and height on every frame. This works with
+            # non-seekable input and avoids mistaking real black pixels for letterboxing.
+            output = ["-c:v", "ppm", "-f", "image2pipe"]
+        else:
+            shape += f",pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
+            output = ["-f", "rawvideo"]
+        cmd = ["ffmpeg", "-nostdin", "-v", "error", *decoder, *pace, "-i", str(video), "-vf", f"fps={fps},{shape}", *output, "-pix_fmt", "rgb24", "-"]
         camera = "://" in str(video)
         self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE if camera else None, bufsize=0, preexec_fn=(lambda: os.sched_setaffinity(0, others)) if others else None)
         if camera:
@@ -73,6 +82,25 @@ class LiveSource(threading.Thread):
         except OSError:
             pass
 
+    def _end(self, partial=False):
+        code = self.proc.wait(10)
+        if partial or code:
+            raise SourceFailed(f"the decoder stopped in the middle of the video (ffmpeg gave the code {code})")
+        raise Ended("the video source stopped")
+
+    def _header(self):
+        read = self.proc.stdout.readline
+        start = read(4)
+        if not start:
+            self._end()
+        dimensions = read(32).split()
+        if start != b"P6\n" or len(dimensions) != 2 or not all(x.isdigit() for x in dimensions) or read(5) != b"255\n":
+            raise SourceFailed("unexpected frame header from ffmpeg")
+        w, h = map(int, dimensions)
+        if not (0 < h <= SIZE[0] and 0 < w <= SIZE[1]):
+            raise SourceFailed("unexpected frame dimensions from ffmpeg")
+        return h, w
+
     def run(self):
         try:
             if self.cores:
@@ -81,16 +109,22 @@ class LiveSource(threading.Thread):
                 i = self.free.get()
                 if self.stop:
                     return
-                view, at, first = self.views[i], 0, None
-                while at < self.size:
+                if self.geometry:
+                    self.shapes[i] = self._header()
+                h, w = self.shapes[i]
+                padded = (h, w) != SIZE
+                view, at, first = self.scratch[:h * w * 3] if padded else self.views[i], 0, None
+                while at < len(view):
                     n = self.proc.stdout.readinto(view[at:])
                     if not n:
-                        code = self.proc.wait(10)
-                        if at or code:
-                            raise SourceFailed(f"the decoder stopped in the middle of the video (ffmpeg gave the code {code})")
-                        raise Ended("the video source stopped")
+                        self._end(self.geometry or at)
                     first = first or now_ms()
                     at += n
+                if padded:
+                    x, y = (SIZE[1] - w) // 2, (SIZE[0] - h) // 2
+                    slot = self.memory[i].numpy()
+                    slot.fill(0)
+                    slot[y:y + h, x:x + w] = torch.frombuffer(view, dtype=torch.uint8).view(h, w, 3).numpy()
                 with self.lock:
                     if self.latest is not None:
                         self.dropped += 1

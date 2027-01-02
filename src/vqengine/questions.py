@@ -77,7 +77,7 @@ def options(row):
         return ["yes", "no", "cannot tell"]
     if row["type"] == "count":
         return [str(i) for i in range(10)]
-    text = row["suffix"].split(" Options: ")[1].rsplit(" Answer:", 1)[0]
+    text = row["suffix"].split(" Options: ", 1)[1].rsplit(" Answer:", 1)[0]
     return [o.split(" = ", 1)[1] for o in text.split("; ")]
 
 

@@ -201,13 +201,19 @@ class FixedDetector:
         self.classes = None
 
     @torch.no_grad()
-    def load(self, classes):
-        """Take a new set of classes. This is work of a registration, and not of a frame."""
+    def features(self, classes):
+        """Encode a vocabulary once, including for interleaved streams."""
         from PIL import Image
         x = self.proc(Image.new("RGB", (64, 64)), text=classes, task="Detect {}.".format(", ".join(classes)), return_tensors="pt")
         x = {k: v.to(self.decoder.memory.device) for k, v in x.items()}
-        self.decoder.load(*self.model.get_language_embedding(
-            x["classes_input_ids"], x["classes_attention_mask"], x["tasks_input_ids"], x["tasks_attention_mask"], x["classes_structure"]))
+        if x["tasks_attention_mask"].sum() > self.decoder.max_task:
+            raise ValueError(f"shorten the box phrases to fit the {self.decoder.max_task}-token detector task")
+        return self.model.get_language_embedding(
+            x["classes_input_ids"], x["classes_attention_mask"], x["tasks_input_ids"], x["tasks_attention_mask"], x["classes_structure"])
+
+    @torch.no_grad()
+    def load(self, classes, features=None):
+        self.decoder.load(*(self.features(classes) if features is None else features))
         self.classes = classes
 
     def result(self):

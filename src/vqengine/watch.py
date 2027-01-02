@@ -1,51 +1,28 @@
-"""Watch one video or camera: a running answer to each question, the answers on disk, and the pictures for later questions.
+"""Drive one session from a video, stdin or a camera. The CLI and SDK consume the same batches."""
+from __future__ import annotations
 
-The frame job gives a raw answer for each frame. `vqcore.answer_state` makes the stable answer, which needs several frames that agree. Each
-change of a stable answer goes to `out`, and its interval goes to `answers.sqlite` in the folder of the memory. The pictures go to the same
-folder, so `vqengine.ask` can answer a question that nobody asked at that time.
-"""
 import time
-import uuid
-from dataclasses import dataclass, replace
+from contextlib import closing
+from pathlib import Path
 
-import torch
-
-from vqcore.answer_state import AnswerState, Debounce
-from vqcore.intervals import IntervalTracker
-from vqcore.settings import VOTES, Settings
-from vqcore.temporal import EventOrder, parse_order
+from vqcore.api import MAX_BYTES, SPATIAL, Counts, Filter, integer
+from vqcore.settings import Settings
+from vqengine.answers import Answers as Answers
+from vqengine.answers import Change as Change
 from vqengine.engine import Engine, Setup
 from vqengine.images import SIZE
-from vqengine.memory import STREAM, alone, open_answers
-from vqengine.picture_writer import Pictures
-from vqengine.questions import label, order_rows, order_votes, readout, tokens
+from vqengine.registry import fit as fit
+from vqengine.registry import orders
 from vqengine.runtime import now_ms
+from vqengine.session import Runtime, Session
 from vqengine.source import Ended, LiveSource, SourceFailed
 
-MAX_ROWS, MAX_TOKENS = 8, 512                                 # the largest compiled shape of the frame pass
-CLEANUP_MS, SEEN_MS = 3_600_000, 10_000                      # after a crash, the end of an open answer is at most SEEN_MS early
-TICK_S = 1                                                    # without frames, the time limits of the answers still apply
-
-
-@dataclass(frozen=True)
-class Change:
-    t: int                                                    # the time of the change, in ms since 1970
-    question: str
-    answer: str | None                                        # None: not known
-    p: float | None                                           # the probability of the raw answer on this frame
-    evidence: dict | None = None                              # time bounds for a question about order
-
-
-@dataclass
-class Counts:
-    done: int = 0                                             # frames
-    dropped: int = 0                                          # frames that the engine did not do in time
-    lost: int = 0                                             # pictures that are not in the memory, because the disk or the CPU was late
+TICK_S = 1  # expire stale answers even when a camera stalls
 
 
 class Stop:
-    """The handler for SIGINT and SIGTERM. While `watch` runs, a stop takes effect between two frames. So each answer has its picture, and each
-    interval gets its end. Before that, for example when the models load, it stops the program at once."""
+    """During streaming, finish the current frame and close the memory on SIGINT or SIGTERM.
+    Before that, for example when the models load, stop the program at once."""
 
     def __init__(self):
         self.asked = self.running = False
@@ -56,175 +33,140 @@ class Stop:
             raise KeyboardInterrupt
 
 
-def orders(questions):
-    return {q: order for q, row in questions.items() if row["type"] == "yes_no" and (order := parse_order(q))}
-
-
-class Answers:
-    """The stable answers of a stream. It needs no model: `frame` takes the option probabilities of each question.
-
-    `questions` maps the text of a question to its row (`vqengine.questions`). `store`: an `IntervalStore`, or None."""
-
-    def __init__(self, questions, period_ms, store=None, run=None):
-        self.questions, self.store, run = questions, store, run or uuid.uuid4().hex
-        events = orders(questions)
-        self.probes = {q: order_rows(order) for q, order in events.items()}
-        self.states = {q: EventOrder(events[q]) if q in events else AnswerState(r["type"], Debounce.for_inference_period(period_ms))
-                       for q, r in questions.items()}
-        self.trackers = {q: IntervalTracker(run, q) for q in questions}
-
-    def _write(self, revisions, now):
-        for r in revisions if self.store else ():             # a choice goes to disk with its words: its number means nothing without the question
-            row = self.questions[r.question]
-            self.store.write(STREAM, replace(r, value=label(row, r.value)) if row["type"] == "choice" else r, now)
-
-    def frame(self, t, probabilities, empty=False, compare=None, gap=False):
-        changes = []
-        for (q, row), p in zip(self.questions.items(), probabilities):
-            if q in self.probes:
-                state, probes = self.states[q], self.probes[q]
-                if empty or gap:
-                    state.reset()
-                if not empty and state.sample(t, lambda: order_votes(compare(VOTES, probes))):
-                    if state.stable is not None:
-                        self._write(self.trackers[q].open(t, state.stable, t), t)
-                    changes.append(Change(t, q, label(row, state.stable), None, state.evidence()))
-                continue
-            vote, _, best = readout(row, p, empty)
-            changes += self._changed(q, self.states[q].update(t, vote), t, best)
-        return changes
-
-    def tick(self, t):
-        """No frame came up to the time `t`. An answer without votes becomes unknown."""
-        return [c for q, state in self.states.items() if q not in self.probes for c in self._changed(q, state.advance(t), t)]
-
-    def _changed(self, q, transitions, t, best=None):
-        out = []
-        for tr in transitions:
-            self._write(self.trackers[q].on_transition(tr), t)
-            out.append(Change(tr.t, q, None if tr.new is None else label(self.questions[q], tr.new), None if best is None else round(float(best), 3)))
-        return out
-
-    def revise(self, questions, t, period_ms):
-        """Keep votes and intervals for unchanged rows. Clear retired signals for downstream readers."""
-        fresh = Answers(questions, period_ms, self.store)
-        retired = []
-        for q, row in self.questions.items():
-            if questions.get(q) == row:
-                fresh.states[q], fresh.trackers[q] = self.states[q], self.trackers[q]
-            else:
-                self._write(self.trackers[q].close(t, "config_changed" if q in questions else "retired"), t)
-                if self.states[q].stable is not None:
-                    retired.append(Change(t, q, None, None))
-        return fresh, retired
-
-    def unresolved(self, t):
-        return [Change(t, q, None, None, self.states[q].evidence()) for q in self.probes if not self.states[q].done]
-
-    def end(self, t):
-        for tracker in self.trackers.values():
-            self._write(tracker.close(t, "run_ended"), t)
-
-
 def event_time(first):
-    """The time of day of a frame, in ms since 1970. `first`: its arrival on the clock of `now_ms`, which drifts by seconds in a day."""
+    """Wall time of the first byte in milliseconds since 1970."""
     return round(time.time() * 1000 - (now_ms() - first))
 
 
-def fit(tok, questions):
-    """Raise an error if the questions do not fit into the compiled shape."""
-    for event in orders(questions).values():
-        if max(map(len, tokens(tok, order_rows(event))[0])) > 64:
-            raise ValueError("a temporal clause exceeds 64 tokens including the comparison prompt")
-    size = [len(x) for x in tokens(tok, list(questions.values()))[0]]
-    if len(size) > MAX_ROWS or sum(size) > MAX_TOKENS:
-        raise ValueError(f"{len(size)} questions with {sum(size)} tokens. The limits are {MAX_ROWS} questions and {MAX_TOKENS} tokens together")
+def _wait(attempt, stop):
+    """Bound reconnect cost and keep Ctrl-C responsive even during backoff."""
+    until = time.monotonic() + min(15, .25 * 2 ** min(6, attempt))
+    while not stop.asked and (left := until - time.monotonic()) > 0:
+        time.sleep(min(left, .1))
 
 
-def watch(video, questions, setup: Setup, settings: Settings = Settings(), memory=None, out=print, frames=None, counts=None, stop=None, edits=None):
-    """Run until the video ends, or for `frames` frames. `memory`: the folder for the answers and the pictures, or None.
-
-    `stop`: a `Stop` that is the handler of the signals. Returns `counts`, which also has its values if an error ends the run. A decoder that
-    stops with an error gives `SourceFailed`, after the answers up to that time are on disk."""
-    counts, stop = counts or Counts(), stop or Stop()
-    lock = None if memory is None else alone(memory)
-    parts = ("frame", "localization")
-    if edits or orders(questions):
-        parts += ("order",)
-    e = Engine(setup, shapes=(1,), parts=parts, fps=settings.frame_rate)
+def _edit(session, edits, t):
+    if hasattr(edits, "apply"):
+        return edits.apply(session, t)
+    # QuestionFile catches registration errors and leaves the last good program active.
+    prepared = None
 
     def register(rows):
-        fit(e.fp.tok, rows)
-        e.register(list(rows.values()))
+        nonlocal prepared
+        prepared = session.prepare(rows)
 
-    register(questions)
-    warm_order = next(iter(orders(questions).values()), None)
-    blank = torch.zeros(*SIZE, 3, dtype=torch.uint8)
-    for k in range(8):                                        # compile and record before the source starts
-        e.frame(k, blank)
-        if warm_order and k >= VOTES:
-            e.compare(VOTES, order_rows(warm_order))
-    e.reset()
-    stop.running, store, pictures = True, None, None
-    if lock:
-        store = open_answers(memory, settings)
-        if settings.picture_memory:
-            pictures = Pictures(memory, settings, STREAM, SIZE, 0)
-            pictures.start()
-    answers, source = Answers(questions, 1000 / settings.frame_rate, store), LiveSource(video, fps=settings.frame_rate, loop=False)
-    last = cleaned = seen = 0
-    previous = None
-    try:
-        source.start()
-        while not stop.asked and (frames is None or counts.done < frames):
-            try:
-                got = source.next(TICK_S)
-            except Ended:
-                if counts.done and not stop.asked:
-                    for change in answers.unresolved(last):
-                        out(change)
-                break
-            except SourceFailed:
-                if stop.asked:                                # Ctrl-C and systemd stop ffmpeg too
-                    break
-                raise
-            if got is None:
-                last = max(last + 1, round(time.time() * 1000))
-                for c in answers.tick(last):
-                    out(c)
-                continue
-            seq, first, i, _ = got
-            gap = previous is not None and (seq != previous[0] + 1 or first - previous[1] > 2500 / settings.frame_rate)
-            previous = seq, first
-            last = max(last + 1, event_time(first))           # also after a step back of the clock
-            if edits:
-                updated = edits.poll(answers.questions, register)
-                if updated:
-                    answers, retired = answers.revise(updated, last, 1000 / settings.frame_rate)
-                    for change in retired:
-                        out(change)
-            result = e.frame(counts.done, source.memory[i])
-            changes = answers.frame(last, result["p"], result["empty"], e.compare if answers.probes else None, gap)
-            if pictures:
-                pictures.take(last, source.memory[i], event=bool(changes), vector=result["vector"])
-            for c in changes:                                 # after the picture, because the reader of the output can be slow
-                out(c)
-            source.free.put(i)
-            counts.done += 1
-            if store and last - seen >= SEEN_MS:
-                store.mark_seen(STREAM, last)
-                seen = last
-            if store and last - cleaned >= CLEANUP_MS:
-                store.cleanup(STREAM, last, last)
-                cleaned = last
-    finally:
-        source.close()
-        answers.end(last)
-        error = pictures.close() if pictures else None
-        counts.dropped, counts.lost = source.dropped, pictures.lost if pictures else 0
-        if lock:
-            store.db.close()
-            lock.close()
-        if error:
-            raise RuntimeError(f"the picture writer stopped: {error}")
+    updated = edits.poll(session.answers.questions, register)
+    return session.replace(prepared, t) if updated else []
+
+
+def _still(video, questions):
+    """A single photo supplies one vote. Never repeat it to simulate a timeline."""
+    if "://" in str(video) or Path(video).suffix.lower() not in (".jpg", ".jpeg", ".png") or not Path(video).is_file():
+        return None, questions
+    from vqengine.input_frame import prepare_frame
+    with Path(video).open("rb") as f:
+        image = prepare_frame(f.read(MAX_BYTES + 1))
+    temporal = orders(questions)
+    rows = {k: {**row, "filter": Filter(votes=1)}
+            if row["type"] in ("yes_no", "count", "choice") and "filter" not in row and k not in temporal else row
+            for k, row in questions.items()}
+    return image, rows
+
+
+def batches(video, questions, setup, settings=Settings(), memory=None, frames=None, counts=None, stop=None, edits=None, *,
+            raw=True, reconnect=0, runtime=None):
+    """Yield completed frames after releasing the decoder buffer, including any edit and gap events."""
+    integer("reconnect", reconnect, 0, 1000)
+    if reconnect and "://" not in str(video):
+        raise ValueError("reconnect needs a network video source")
+    counts, stop = counts or Counts(), stop or Stop()
+    still, questions = _still(video, questions)
+    editable = edits is not None
+    geometry = editable or any(r["type"] in SPATIAL for r in questions.values())
+    if runtime is None:
+        parts = ("frame", "localization")
+        if editable or orders(questions) or any(r["type"] == "moment" for r in questions.values()):
+            parts += ("order",)
+        runtime = Runtime(Engine(setup, shapes=(1,), parts=parts, fps=settings.frame_rate))
+
+    with Session(runtime, questions, settings, memory) as session:
+        session.warmup()
+        stop.running = True
+        try:
+            if still is not None and not stop.asked:
+                held, shape = still
+                batch = session.frame(held, time.time_ns() // 1_000_000, shape=shape, raw=raw)
+                counts.done += 1
+                yield batch
+                end = session.finish()
+                if end.changes:
+                    yield end
+                return
+            while not stop.asked and (frames is None or counts.done < frames):
+                source = LiveSource(video, fps=settings.frame_rate, loop=False, **({"geometry": True} if geometry else {}))
+                previous = None
+                try:
+                    source.start()
+                    while not stop.asked and (frames is None or counts.done < frames):
+                        try:
+                            got = source.next(TICK_S)
+                        except (Ended, SourceFailed) as error:
+                            if not stop.asked and counts.reconnects < reconnect:
+                                break
+                            if not stop.asked and isinstance(error, SourceFailed):
+                                raise
+                            end = session.finish()
+                            if end.changes:
+                                yield end
+                            return
+                        if got is None:
+                            tick = session.tick(max((session.last or 0) + 1, round(time.time() * 1000)))
+                            if tick.changes:
+                                yield tick
+                            continue
+                        seq, first, i, _ = got
+                        try:
+                            dropped = seq if previous is None else max(0, seq - previous[0] - 1)
+                            gap = dropped > 0 or (previous is not None and first - previous[1] > 2500 / settings.frame_rate)
+                            previous = seq, first
+                            t = max((session.last or 0) + 1, event_time(first))
+                            retired = _edit(session, edits, t) if editable else []
+                            shape = source.shapes[i] if geometry else SIZE
+                            batch = session.frame(source.memory[i], t, shape=shape, gap=gap, raw=raw, dropped=dropped)
+                            batch.changes[:0] = retired
+                            counts.done += 1
+                        finally:
+                            source.free.put(i)
+                        yield batch
+                    else:
+                        # A processed-frame limit or graceful stop ends the
+                        # timeline just like EOF for a pending order question.
+                        end = session.finish()
+                        if end.changes:
+                            yield end
+                        return
+                finally:
+                    source.close()
+                    counts.dropped += source.dropped
+                if not stop.asked:
+                    yield session.disconnect(max((session.last or 0) + 1, round(time.time() * 1000)))
+                    _wait(counts.reconnects, stop)
+                    if not stop.asked:
+                        counts.reconnects += 1
+        finally:
+            if session.pictures:
+                counts.lost = session.pictures.lost
+
+
+def watch(video, questions, setup: Setup, settings: Settings = Settings(), memory=None, out=print, frames=None, counts=None, stop=None, edits=None, *,
+          raw=False, reconnect=0):
+    """Push stable changes or complete frame results to a consumer, closing the source even on a broken pipe."""
+    counts = counts or Counts()
+    with closing(batches(video, questions, setup, settings, memory, frames, counts, stop, edits, raw=raw, reconnect=reconnect)) as stream:
+        for batch in stream:
+            if raw:
+                out(batch.public())
+            else:
+                for change in batch.changes:
+                    out(change)
     return counts

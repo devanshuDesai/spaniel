@@ -96,3 +96,36 @@ class EventOrder:
     def evidence(self):
         return {"relation": self.order.relation, "left_ms": self.hits[0], "right_ms": self.hits[1],
                 "reason": "ordered" if self.stable is not None else "overlap" if self.done else "insufficient_evidence"}
+
+
+class Moment:
+    """Pulse once per run of positive pair comparisons. Abstention never rearms a detector."""
+
+    stable = None                       # a pulse has no enduring value
+
+    def __init__(self, cooldown_ms):
+        self.cooldown_ms = cooldown_ms
+        self.reset()
+
+    def reset(self):
+        self.times = deque(maxlen=VOTES + 1)
+        self.fired = None
+        self.negatives = 0
+
+    def sample(self, t, compare):
+        """Return (pulse, vote, score, interval). A gap must be reset before adding the next frame."""
+        self.times.append(t)
+        if len(self.times) <= VOTES:
+            return False, None, None, None
+        vote, score = compare()
+        pulse = False
+        if vote is True:
+            if self.fired is None or (self.negatives >= 2 and t - self.fired >= self.cooldown_ms):
+                self.fired = t
+                pulse = True
+            self.negatives = 0
+        elif vote is False:
+            self.negatives = min(2, self.negatives + 1)
+        else:
+            self.negatives = 0
+        return pulse, vote, score, (self.times[0], t)

@@ -209,16 +209,35 @@ class Engine:
         self.rows, self.budget = rows, budget
 
     @torch.no_grad()
-    def phrases(self, names):
-        """The text features of the phrases for the heatmap. The text model runs on the CPU, one time for each registration."""
+    def phrase_features(self, names):
+        """Build small reusable text features once per question set, outside the frame loop."""
         from transformers import AutoProcessor, Tipsv2Model
         d = self.setup.models_dir / "tipsv2-b14"
-        model = Tipsv2Model.from_pretrained(d, dtype=torch.float32).eval()
-        x = AutoProcessor.from_pretrained(d)(text=[*names, *BACKGROUND], return_tensors="pt", padding=True)
-        v = unit(model.get_text_features(**x).pooler_output.float(), -1)
+        if not hasattr(self, "_text_model"):
+            self._text_processor = AutoProcessor.from_pretrained(d)
+            # Keep only the text tower. A separate copy of the full image encoder is
+            # already resident on the inference device.
+            self._text_model = Tipsv2Model.from_pretrained(d, dtype=torch.float32).text_model.eval()
+        x = self._text_processor(text=[*names, *BACKGROUND], return_tensors="pt", padding=True)
+        if x["input_ids"].shape[1] > self._text_model.config.max_position_embeddings:
+            raise ValueError("use shorter heatmap phrases")
+        return unit(self._text_model(**x).pooler_output.float(), -1).to(self.device)
+
+    @torch.no_grad()
+    def phrases(self, names, features=None):
+        v = self.phrase_features(names) if features is None else features
         self.heat.bank.zero_()
-        self.heat.bank[:len(names)] = v[:len(names)].to(self.device)
+        self.heat.bank[:len(names)] = v[:len(names)]
         self.heat.back.copy_(v[len(names):])
+
+    @torch.no_grad()
+    def detect(self, threshold):
+        """Synchronous detection of this frame for clients requesting per-frame coordinates."""
+        step_begin(self.setup.mode, self.device)
+        self.detector_image(self.full[self._in_ring(self.newest)])
+        for stage in self.detector_run.values():
+            stage()
+        return self.detector.select(SIZE, threshold=threshold)
 
     def reset(self):
         """A new stream: an empty ring, no live object, and frame numbers from 0. The compiled programs and the declared times stay."""
@@ -257,7 +276,7 @@ class Engine:
     # ---- the frame job ----
 
     @torch.no_grad()
-    def frame(self, k, held):
+    def frame(self, k, held, *, shape=SIZE):
         """Frame number k. `held` is the frame in memory that the GPU can read. Returns a dictionary of CPU tensors."""
         there = self.full[k % self.ring]
         there.copy_(held, non_blocking=True)
@@ -277,17 +296,26 @@ class Engine:
         maps, rest = rest[:4 * cells].view(4, cells), rest[4 * cells:]
         vector, rest = rest[:vector.numel()], rest[vector.numel():]
         values = rest.view(-1, 6 + cells)[:len(self.tracks.ids)] if tracked else rest.view(0, 6 + cells)
+        # The black bars around a flat feed can look like image detail.
+        h, w = shape
+        y, x = (SIZE[0] - h) // 2, (SIZE[1] - w) // 2
         return {"p": [p[i, :m] for i, m in enumerate(self.passes[self.budget].n_options)], "share": share, "maps": maps, "vector": vector, "tracks": values,
-                "track_ids": list(self.tracks.ids), "empty": empty_picture(held)}
+                "track_ids": list(self.tracks.ids), "empty": empty_picture(held[y:y + h, x:x + w] if shape != SIZE else held)}
 
     @torch.no_grad()
-    def compare(self, gap, rows):
+    def feature(self):
+        """A private sample for a stream sharing the engine with other streams."""
+        return self.store[self._in_ring(self.newest)].clone()
+
+    @torch.no_grad()
+    def compare(self, gap, rows, *, earlier=None):
         """Compare two stored frames in chronological order without another vision pass."""
         ids = tokens(self.fp.tok, rows)
         if self.pair.fixed.loaded != ids:
             self.pair.fixed.load_rows(*ids)
-        for target, k in zip(self.pair_store[0].chunk(2, dim=1), (self.newest - gap, self.newest)):
-            target.copy_(self.store[self._in_ring(k)])
+        first, last = self.pair_store[0].chunk(2, dim=1)
+        first.copy_(self.store[self._in_ring(self.newest - gap)] if earlier is None else earlier)
+        last.copy_(self.store[self._in_ring(self.newest)])
         step_begin(self.setup.mode, self.device)
         self.pair_run()
         return [p for p, _ in self.pair.result()]

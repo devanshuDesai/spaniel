@@ -1,0 +1,36 @@
+[
+  {
+    "id": "crew",
+    "type": "count",
+    "text": "How many workers are visible?",
+    "filter": { "votes": 3, "hold_ms": 500 }
+  },
+  {
+    "id": "both",
+    "text": "Are both workers to the right of the tape?"
+  },
+  {
+    "id": "vest",
+    "type": "choice",
+    "text": "What color are the safety vests?",
+    "options": ["orange", "yellow", "cannot tell"]
+  },
+  {
+    "id": "cross",
+    "type": "moment",
+    "text": "A worker crossed the tape",
+    "cooldown_ms": 1500
+  },
+  {
+    "id": "workers",
+    "type": "boxes",
+    "text": "person",
+    "threshold": 0.35
+  },
+  {
+    "id": "vest_map",
+    "type": "points",
+    "text": "orange vest",
+    "heatmap": true
+  }
+]

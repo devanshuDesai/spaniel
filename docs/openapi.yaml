@@ -1,0 +1,317 @@
+openapi: 3.1.0
+info:
+  title: Spaniel local video API
+  version: 1.0.0
+  description: >
+    Share one local engine across independent timelines. Send one JPEG or PNG per request.
+    The optional WebSocket upgrade and message protocol are documented in api.md.
+    Set SPANIEL_TOKEN on the server to require bearer authentication.
+servers:
+  - url: http://127.0.0.1:8765
+security:
+  - {}
+  - bearer: []
+paths:
+  /health:
+    get:
+      operationId: health
+      summary: Check service availability and limits
+      responses:
+        '200':
+          description: Service is ready
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/streams:
+    post:
+      operationId: createStream
+      summary: Reserve an independent timeline
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [questions]
+              properties:
+                questions: { $ref: '#/components/schemas/Questions' }
+            example:
+              questions:
+                - { id: crew, text: "How many workers are visible?", type: count }
+      responses:
+        '201':
+          description: Stream created
+          headers:
+            Location:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stream' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/streams/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      operationId: describeStream
+      summary: Inspect prompts and the next expected sequence number
+      responses:
+        '200':
+          description: Current stream
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stream' }
+        default: { $ref: '#/components/responses/Failure' }
+    delete:
+      operationId: endStream
+      summary: Release the stream and receive unresolved temporal verdicts
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/streams/{id}/questions:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    put:
+      operationId: replaceQuestions
+      summary: Atomically replace the question set while preserving unchanged state
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [questions]
+              properties:
+                questions: { $ref: '#/components/schemas/Questions' }
+                version: { $ref: '#/components/schemas/Version' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/streams/{id}/frames:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: sendFrame
+      summary: Analyze one image of at most 4 MiB
+      parameters:
+        - name: seq
+          in: query
+          description: Zero based. Retry the identical last frame with the same sequence to reuse the result.
+          schema: { $ref: '#/components/schemas/Counter' }
+        - name: time_ms
+          in: query
+          description: Strictly increasing milliseconds. Supply on every frame or omit throughout.
+          schema: { $ref: '#/components/schemas/Counter' }
+        - name: version
+          in: query
+          description: Reject the frame if the prompt version changed.
+          schema: { $ref: '#/components/schemas/Version' }
+        - name: gap
+          in: query
+          description: Discard partial temporal comparisons before this sample.
+          schema: { type: boolean, default: false }
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, format: binary }
+          image/png:
+            schema: { type: string, format: binary }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        default: { $ref: '#/components/responses/Failure' }
+  /v1/streams/{id}/gap:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      operationId: resetTimeline
+      summary: Clear stable answers, votes and temporal evidence after a discontinuity
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        default: { $ref: '#/components/responses/Failure' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-f0-9]{32}$' }
+  responses:
+    Success:
+      description: Processed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Result' }
+    Failure:
+      description: Rejected request or engine failure
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Failure' }
+  schemas:
+    Counter: { type: integer, minimum: 0, maximum: 9007199254740991 }
+    Version: { type: integer, minimum: 1, maximum: 9007199254740991 }
+    Score: { type: number, minimum: 0, maximum: 1 }
+    SignalId: { type: string, pattern: '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$' }
+    Kind: { type: string, enum: [yes_no, count, choice, moment, boxes, points] }
+    Health:
+      type: object
+      required: [status, api, streams, capacity, frame_rate, max_image_bytes]
+      properties:
+        status: { type: string, const: ok }
+        api: { type: string, const: v1 }
+        streams: { type: integer, minimum: 0 }
+        capacity: { type: integer, minimum: 1, maximum: 64 }
+        frame_rate: { type: integer, minimum: 5, maximum: 30 }
+        max_image_bytes: { type: integer, const: 4194304 }
+    Filter:
+      type: object
+      additionalProperties: false
+      properties:
+        votes: { type: integer, minimum: 1, maximum: 1000, default: 3 }
+        window_ms: { type: [integer, 'null'], minimum: 1, maximum: 60000 }
+        hold_ms: { type: integer, minimum: 0, maximum: 86400000, default: 1000 }
+        ttl_ms: { type: integer, minimum: 1, maximum: 86400000, default: 2000 }
+    Question:
+      type: object
+      additionalProperties: false
+      required: [id, text]
+      description: >
+        IDs must be unique. Dynamic token budgets and vote timing are checked by the engine.
+        A yes_no before/after prompt uses fixed confirmation rules.
+      properties:
+        id: { $ref: '#/components/schemas/SignalId' }
+        text: { type: string, minLength: 1, maxLength: 2048, pattern: '\S' }
+        type: { $ref: '#/components/schemas/Kind', default: yes_no }
+        options:
+          type: array
+          uniqueItems: true
+          maxItems: 16
+          items: { type: string, minLength: 1, maxLength: 256, pattern: '\S' }
+        filter: { $ref: '#/components/schemas/Filter' }
+        threshold: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        heatmap: { type: boolean, default: false }
+        cooldown_ms: { type: integer, minimum: 0, maximum: 86400000 }
+      allOf:
+        - if: { required: [type], properties: { type: { const: choice } } }
+          then: { required: [options], properties: { options: { minItems: 2 } } }
+          else: { properties: { options: { maxItems: 0 } } }
+        - if: { properties: { type: { enum: [yes_no, moment] } } }
+          then: { properties: { threshold: { exclusiveMinimum: 0.5 } } }
+        - if: { required: [type], properties: { type: { enum: [moment, boxes, points] } } }
+          then: { properties: { filter: false } }
+        - if: { required: [type], properties: { type: { enum: [boxes, points] } } }
+          else: { properties: { heatmap: { const: false } } }
+        - if: { required: [type], properties: { type: { const: moment } } }
+          else: { properties: { cooldown_ms: false } }
+    Questions:
+      type: array
+      minItems: 1
+      maxItems: 8
+      items: { $ref: '#/components/schemas/Question' }
+    Stream:
+      type: object
+      required: [id, ws_path, frame_rate, idle_seconds, questions, version, next_seq]
+      properties:
+        id: { type: string, pattern: '^[a-f0-9]{32}$' }
+        ws_path: { type: string }
+        ws_ticket: { type: string, description: Returned once when authentication is enabled. Keep private. }
+        frame_rate: { type: integer, minimum: 5, maximum: 30 }
+        idle_seconds: { type: integer, minimum: 1, maximum: 86400 }
+        questions: { $ref: '#/components/schemas/Questions' }
+        version: { $ref: '#/components/schemas/Version' }
+        next_seq: { $ref: '#/components/schemas/Counter' }
+    Point:
+      type: object
+      required: [x, y, score]
+      properties:
+        x: { $ref: '#/components/schemas/Score' }
+        y: { $ref: '#/components/schemas/Score' }
+        score: { $ref: '#/components/schemas/Score' }
+    Box:
+      type: object
+      required: [x0, y0, x1, y1, score]
+      properties:
+        x0: { $ref: '#/components/schemas/Score' }
+        y0: { $ref: '#/components/schemas/Score' }
+        x1: { $ref: '#/components/schemas/Score' }
+        y1: { $ref: '#/components/schemas/Score' }
+        score: { $ref: '#/components/schemas/Score' }
+    Heatmap:
+      type: object
+      required: [w, h, cells]
+      properties:
+        w: { type: integer, minimum: 1, maximum: 32 }
+        h: { type: integer, minimum: 1, maximum: 18 }
+        cells: { type: string, contentEncoding: base64 }
+    Interval:
+      type: [array, 'null']
+      minItems: 2
+      maxItems: 2
+      items: { $ref: '#/components/schemas/Counter' }
+    Evidence:
+      type: object
+      properties:
+        relation: { type: string, enum: [before, after] }
+        left_ms: { $ref: '#/components/schemas/Interval' }
+        right_ms: { $ref: '#/components/schemas/Interval' }
+        window_ms: { $ref: '#/components/schemas/Interval' }
+        pair_votes:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items: { type: [boolean, 'null'] }
+        reason: { type: string, enum: [ordered, overlap, insufficient_evidence] }
+    Event:
+      type: object
+      required: [id, type, question, time_ms, value, confidence]
+      properties:
+        id: { $ref: '#/components/schemas/SignalId' }
+        type: { $ref: '#/components/schemas/Kind' }
+        question: { type: string }
+        time_ms: { $ref: '#/components/schemas/Counter' }
+        confidence: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        heatmap: { $ref: '#/components/schemas/Heatmap' }
+        reason: { type: string }
+        evidence: { $ref: '#/components/schemas/Evidence' }
+        value:
+          anyOf:
+            - { type: 'null' }
+            - { type: boolean }
+            - { type: integer, minimum: 0, maximum: 9 }
+            - { type: string }
+            - { type: array, items: { $ref: '#/components/schemas/Point' } }
+            - { type: array, items: { $ref: '#/components/schemas/Box' } }
+    Result:
+      type: object
+      required: [kind, seq, time_ms, version, dropped, latency_ms, answers, changes]
+      properties:
+        kind: { type: string, enum: [frame, gap, tick, end, update] }
+        seq: { $ref: '#/components/schemas/Counter' }
+        time_ms: { $ref: '#/components/schemas/Counter' }
+        version: { $ref: '#/components/schemas/Version' }
+        dropped: { $ref: '#/components/schemas/Counter' }
+        latency_ms: { type: [number, 'null'], minimum: 0 }
+        answers:
+          type: object
+          additionalProperties: { $ref: '#/components/schemas/Event' }
+        changes:
+          type: array
+          items: { $ref: '#/components/schemas/Event' }
+    Failure:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            version: { $ref: '#/components/schemas/Version' }
+            next_seq: { $ref: '#/components/schemas/Counter' }

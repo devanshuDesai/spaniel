@@ -17,7 +17,7 @@ from .settings import HOUR_MS, MIN_WINDOW_MS, keep_window
 WRITE_MARGIN_MS = HOUR_MS              # a row stays for the window and one hour more after its write
 
 END_CAUSES = ("value_changed", "became_unknown", "stream_gap", "interrupted", "retired",
-              "config_changed", "run_ended", "deleted")
+              "config_changed", "run_ended", "deleted", "moment")
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,8 @@ class IntervalRevision:
     t_onset: int | None
     t_off: int | None = None
     end_cause: str | None = None
+    question_id: str | None = None
+    question_type: str | None = None
 
 
 class IntervalTracker:
@@ -109,6 +111,12 @@ class IntervalStore:
               t_on INTEGER, t_onset INTEGER, t_off INTEGER);
         """)
 
+        # Old memory directories remain readable. New runs can name a signal independently of its prompt.
+        columns = {r[1] for r in self.db.execute("PRAGMA table_info(intervals)")}
+        for column in ("question_id", "question_type"):
+            if column not in columns:
+                self.db.execute(f"ALTER TABLE intervals ADD COLUMN {column} TEXT")
+
     # ---- writes ----
 
     # A deletion covers the runs that started at or before it. The store knows the start of a run
@@ -134,12 +142,12 @@ class IntervalStore:
             f"SELECT 1 FROM deleted WHERE stream=? AND ? < t_to AND (? IS NULL OR ? > t_from) AND {self._COVERS}",
             (stream, t_on, t_off, t_off, execution_id)).fetchone() is not None
 
-    def _insert(self, stream, interval_id, question, question_version, value, t_on, t_off, t_onset, end_cause, now_ms):
+    def _insert(self, stream, interval_id, question, question_version, value, t_on, t_off, t_onset, end_cause, now_ms, question_id=None, question_type=None):
         self.db.execute(
-            "INSERT INTO intervals(id, stream, question, question_version, value, t_on, t_off, t_onset, end_cause, written_ms)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET t_off=excluded.t_off,"
+            "INSERT INTO intervals(id, stream, question, question_version, value, t_on, t_off, t_onset, end_cause, written_ms, question_id, question_type)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET t_off=excluded.t_off,"
             " end_cause=excluded.end_cause, written_ms=excluded.written_ms",
-            (interval_id, stream, question, question_version, value, t_on, t_off, t_onset, end_cause, now_ms))
+            (interval_id, stream, question, question_version, value, t_on, t_off, t_onset, end_cause, now_ms, question_id, question_type))
 
     def write(self, stream: str, rev: IntervalRevision, now_ms: int, question_version: int = 1) -> None:
         """One transaction for each revision. A higher revision replaces the row of its interval.
@@ -166,7 +174,7 @@ class IntervalStore:
                 self.db.execute("DELETE FROM intervals WHERE id=?", (rev.interval_id,))
                 return
             self._insert(stream, rev.interval_id, rev.question, question_version, repr(rev.value), rev.t_on, rev.t_off,
-                         rev.t_onset, rev.end_cause, now_ms)
+                         rev.t_onset, rev.end_cause, now_ms, rev.question_id, rev.question_type)
 
     def write_backfill(self, stream: str, question: str, t0: int, t1: int, found, now_ms: int, question_version: int = 1,
                        started_ms: int | None = None, near_ms: int = 5000) -> int:
@@ -210,7 +218,8 @@ class IntervalStore:
                     rows.append([v, value, a, b, onset])
             n = self.db.execute("SELECT count(*) FROM intervals").fetchone()[0]
             for i, (v, value, a, b, onset) in enumerate(rows):
-                self.db.execute("INSERT INTO intervals VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                self.db.execute("INSERT INTO intervals(id,stream,question,question_version,value,t_on,t_off,t_onset,end_cause,source,written_ms)"
+                                " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                                 (f"backfill-{now_ms}-{n}:{question}:{i}", stream, question, v, value, a, b, onset, "value_changed", "backfill", now_ms))
         return len(found)
 
@@ -260,10 +269,15 @@ class IntervalStore:
         """The intervals that end after `t0`, the oldest one first. It opens the file for reading only, so an engine can write at the same time."""
         db = sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True)
         try:
-            rows = db.execute("SELECT id, question, value, t_on, t_onset, t_off, end_cause FROM intervals WHERE stream=? AND (t_off IS NULL OR t_off > ?) ORDER BY t_on, id", (stream, t0)).fetchall()
+            columns = {r[1] for r in db.execute("PRAGMA table_info(intervals)")}
+            extra = "question_id, question_type" if {"question_id", "question_type"} <= columns else "NULL, NULL"
+            rows = db.execute(f"SELECT id, question, value, t_on, t_onset, t_off, end_cause, {extra} FROM intervals"
+                              " WHERE stream=? AND (t_off IS NULL OR t_off > ? OR (t_on=t_off AND t_on=? AND end_cause='moment'))"
+                              " ORDER BY t_on, id", (stream, t0, t0)).fetchall()
         finally:
             db.close()
-        return [IntervalRevision(i, 0, "open" if off is None else "closed", q, ast.literal_eval(v), on, onset, off, cause) for i, q, v, on, onset, off, cause in rows]
+        return [IntervalRevision(i, 0, "open" if off is None else "closed", q, ast.literal_eval(v), on, onset, off, cause, qid, kind)
+                for i, q, v, on, onset, off, cause, qid, kind in rows]
 
     def mark_deleted(self, stream: str, t_from: int, t_to: int, now_ms: int) -> int:
         """A deletion of the time range [t_from, t_to).

@@ -162,7 +162,8 @@ def test_ask_reads_recent_pairs_in_order(tmp_path, monkeypatch, capsys):
         cli.main([*args, "--find", "car"])
 
 
-def test_cached_comparison_matches_two_images(monkeypatch, tmp_path):
+@pytest.fixture
+def tiny_qwen(monkeypatch, tmp_path):
     """Check the real Qwen layers with tiny random weights. No tokenizer or downloaded model needed."""
     from types import SimpleNamespace
 
@@ -172,7 +173,7 @@ def test_cached_comparison_matches_two_images(monkeypatch, tmp_path):
 
     from vqengine import engine
     from vqengine.library import FramePass
-    from vqengine.questions import TAIL, order_rows
+    from vqengine.questions import TAIL
 
     class Tokenizer:
         pad_token_id = 0
@@ -203,6 +204,16 @@ def test_cached_comparison_matches_two_images(monkeypatch, tmp_path):
         fp = FramePass(None, model=Qwen3VLForConditionalGeneration(config), processor=Processor())
         monkeypatch.setattr(engine, "Models", lambda *args: SimpleNamespace(framepass=lambda: fp))
         e = engine.Engine(engine.Setup(tmp_path, torch.device("cpu"), mode="none"), parts=("frame", "order"))
+        yield e
+
+
+def test_cached_comparison_matches_two_images(tiny_qwen):
+    import torch
+
+    from vqengine.questions import order_rows
+
+    e = tiny_qwen
+    with torch.no_grad():
         pixels = torch.randn(2, 576, 1536)
         for frame, patch in zip((e.ring - 1, e.ring + 2), pixels):
             e.held[frame % e.ring] = e.newest = frame
@@ -213,3 +224,65 @@ def test_cached_comparison_matches_two_images(monkeypatch, tmp_path):
         fresh = fixed.answers(fixed(pixels.flatten(0, 1)))
         for p, (q, _) in zip(cached, fresh, strict=True):
             torch.testing.assert_close(p, q)
+
+        # A shared stream must also work if another camera overwrote the earlier slot.
+        from vqengine.registry import moment_rows
+        e.newest -= 3
+        earlier = e.feature()
+        e.store[e.newest % e.ring].zero_()
+        e.newest += 3
+        for probes in (moment_rows("A person gets up"), order_rows(parse_order(RACE))):
+            cached = e.compare(3, probes, earlier=earlier)
+            fresh = fixed.answers(fixed(pixels.flatten(0, 1)))
+            assert len(cached) == len(probes)
+            for p, (q, _) in zip(cached, fresh, strict=True):
+                torch.testing.assert_close(p, q)
+
+
+def test_public_frames_through_qwen_and_tips_towers(tiny_qwen):
+    """Run preprocessing, the actual frame and pair passes, maps and typed results together on CPU."""
+    from types import SimpleNamespace
+
+    import numpy as np
+    import torch
+    from transformers import Qwen2VLImageProcessor, Tipsv2Config, Tipsv2Model
+
+    from spaniel import Client, Question
+    from vqengine.engine import BACKGROUND, Heatmap
+    from vqengine.images import FrameImages
+    from vqengine.session import Runtime
+
+    e = tiny_qwen
+    e.fp.proc.image_processor = Qwen2VLImageProcessor(patch_size=16)
+    tracker = SimpleNamespace(size={"width": 32, "height": 32}, image_mean=[.5] * 3, image_std=[.5] * 3)
+    e.images = FrameImages(e.fp, SimpleNamespace(image_processor=tracker), e.device, e.dtype)
+    e.tracks = SimpleNamespace(frame=lambda image: None, ids=[])
+    base = dict(hidden_size=32, num_attention_heads=4, num_hidden_layers=1)
+    config = Tipsv2Config(text_config=dict(**base, intermediate_size=64, vocab_size=256),
+                          vision_config=dict(**base, image_size=28, patch_size=14))
+    tips = Tipsv2Model(config).eval()
+    e.heat = e.see = Heatmap(tips.vision_model, width=32).eval()
+    e._text_model = tips.text_model
+    words = torch.randint(0, 256, (len(BACKGROUND) + 1, 9))
+    e._text_processor = lambda **kw: {"input_ids": words, "attention_mask": torch.ones_like(words)}
+    client = Client()
+    client._runtime = Runtime(e, shared=True)
+    frame = np.random.default_rng(1).integers(0, 255, size=(72, 96, 3), dtype=np.uint8)
+    qs = [Question("order", RACE), Question("color", "Signal?", "choice", ("red", "green")),
+          Question("light", "red lamp", "points", heatmap=True), Question("cars", "How many cars?", "count"),
+          Question("start", "The car moved", "moment")]
+    with client.connect(qs) as stream:
+        for i in range(4):
+            result = stream.send(frame, time_ms=200 * i)
+            json.dumps(result.to_dict(), allow_nan=False)
+        assert result.answers["light"].heatmap["w"] == 24
+        assert result.answers["cars"].value in range(10)
+        assert result.answers["color"].value in {"red", "green"}
+        assert result.answers["start"].evidence["window_ms"] == (0, 600)
+        assert len(result.answers["order"].evidence["pair_votes"]) == 2
+        stream.update("color", "Most visible color?")
+        # Uniform gray with black pillars. The visible image alone should be empty.
+        blank = stream.send(np.full_like(frame, 128), time_ms=800)
+        assert blank.version == 2
+        assert all(reading.value is None for reading in blank.answers.values())
+        assert stream.send(frame, time_ms=1000).answers["start"].evidence is None

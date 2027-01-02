@@ -155,8 +155,13 @@ class AnswerState:
             if not cand or cand[0] == self.stable:
                 break
             out.append(self._change(hold_end, cand[0], cand[1], "votes"))
-        if self.stable is not UNKNOWN and ttl_t is not None and t >= ttl_t:
-            out.append(self._change(ttl_t, UNKNOWN, None, "ttl"))
+        if ttl_t is not None and t >= ttl_t:
+            if self.stable is not UNKNOWN:
+                out.append(self._change(ttl_t, UNKNOWN, None, "ttl"))
+            # A custom window may outlive the TTL. Old votes cannot resurrect the
+            # expired value at the next hold deadline or confirm the next sample.
+            self._votes.clear()
+            self._last_vote_t = None
         self._advanced = t if self._advanced is None else max(self._advanced, t)
         return out
 

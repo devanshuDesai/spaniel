@@ -15,6 +15,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+server = ["aiohttp>=3.12,<4"]
 engine = ["torch>=2.13", "torchvision", "transformers>=5.27,<6", "timm>=1.0", "pillow>=12", "huggingface_hub>=2", "sentencepiece>=0.2", "protobuf>=5"]
 dev = ["msgpack>=1", "pytest>=9", "pytest-xdist>=3", "ruff>=0.14"]
 
@@ -29,7 +30,9 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-vqengine = ["models.lock.json", "low_bit_ranges/*.json"]
+spaniel = ["py.typed"]
+vqcore = ["py.typed"]
+vqengine = ["py.typed", "models.lock.json", "low_bit_ranges/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
