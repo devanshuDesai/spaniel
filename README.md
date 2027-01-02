@@ -16,27 +16,32 @@
   <a href="#performance">Benchmarks</a>
 </p>
 
-**Open a second checkout when the line gets long.** Give Spaniel a stream and a question. Let the shell handle the rest.
+**Ping the cashier when more than three people are in line.**
 
 ```bash
 curl -fsSL "$CAMERA_URL" |
-  vq --output=int "How many people are waiting in line?" |
+  vq --output=int \
+    "How many people are in line?" |
   while read -r n; do
-    if [ "$n" -gt 3 ]; then notify-send "$n waiting. Open another checkout."; fi
+    if [ "$n" -gt 3 ]; then
+      notify-send "$n people waiting"
+    fi
   done
 ```
 
-After [setup](#quickstart), use a streamable video URL and Linux’s `notify-send`. Spaniel writes one line when a count settles or changes. Swap in `tee`, a message queue or your own script.
+After [setup](#quickstart), set `CAMERA_URL` to a streamable video URL. Spaniel prints each stable count change. The shell decides when to send a Linux desktop notification.
 
 [![One warehouse feed. The question changes from counting two workers to checking their orange vests to watching both cross the tape. The last answer changes from no to yes.](docs/media/watch.webp)](#try-the-replay)
 
-| You want | Run with video on stdin | Standard output |
-| --- | --- | --- |
-| A count | `vq --output=int "How many workers are visible?"` | `0` through `9` (9 or more) |
-| A switch | `vq --output=binary "Is a cat on the counter?"` | `1` for yes, `0` for no |
-| An event stream | `vq watch - --questions-file examples/questions.txt` | JSON lines with time, question, answer and score |
+### Choose your output
 
-Numeric modes skip unknowns. Diagnostics go to stderr. [Pipelines for home cameras, race starts and shell scripts →](docs/pipes.md)
+- **Count** · `vq --output=int "How many workers are visible?"` emits a digit from 0 to 9. The last means nine or more.
+- **Switch** · `vq --output=binary "Is a cat on the counter?"` emits 1 for yes, 0 for no.
+- **JSON Lines** · `vq watch - --questions-file examples/questions.txt` includes the time, question, answer and score for each change.
+
+All three read video on stdin and write answers on stdout. Numeric modes skip unknowns. Diagnostics go to stderr. [Pipelines for home cameras, race starts and shell scripts →](docs/pipes.md)
+
+### Why Spaniel?
 
 - **Change the rule midstream.** Edit a text file to switch from counting workers to checking which side of a line they’re on. The camera keeps running.
 - **Ask something you missed.** Enable local memory and search yesterday’s pictures for a question you only thought of today.
