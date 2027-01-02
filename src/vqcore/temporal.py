@@ -106,12 +106,13 @@ class Moment:
     def __init__(self, cooldown_ms):
         self.cooldown_ms = cooldown_ms
         self.fired = None
+        self.armed = True
         self.reset()
 
     def reset(self):
-        # Missing evidence neither rearms an event nor waives its cooldown.
+        # A break interrupts a run of negatives. It cannot arm or disarm a moment.
         self.times = deque(maxlen=VOTES + 1)
-        self.negatives = 0
+        self.previous_negative = False
 
     def sample(self, t, compare):
         """Return (pulse, vote, score, interval). A gap must be reset before adding the next frame."""
@@ -121,12 +122,11 @@ class Moment:
         vote, score = compare()
         pulse = False
         if vote is True:
-            if self.fired is None or (self.negatives >= 2 and t - self.fired >= self.cooldown_ms):
+            if self.armed and (self.fired is None or t - self.fired >= self.cooldown_ms):
                 self.fired = t
                 pulse = True
-            self.negatives = 0
-        elif vote is False:
-            self.negatives = min(2, self.negatives + 1)
-        else:
-            self.negatives = 0
+            self.armed = False
+        elif vote is False and self.previous_negative:
+            self.armed = True
+        self.previous_negative = vote is False
         return pulse, vote, score, (self.times[0], t)

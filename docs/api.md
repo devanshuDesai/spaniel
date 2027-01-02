@@ -68,7 +68,7 @@ Wait for a response before sending the next request on that stream. Another acti
 - `seq` counts **processed frames**, starting at zero. Omit it to use the next number. Send it explicitly for safe retries. If a response is lost, resend the same sequence, image bytes, timestamp and gap flag. The server caches the most recent response until the next frame, changed configuration or reset. A retry never casts a second vote.
 - The Python HTTP and TypeScript clients automatically retry a frame up to twice after a transport failure. Configure `frame_retries` in Python or `frameRetries` in TypeScript from 0 to 8. They retain one in-flight frame, back off from 100 ms to one second and never replay an edit or create a replacement stream automatically.
 - A missed sample can hide an event. Use `gap=true` on the next frame to clear partial comparisons. A delay greater than 2.5 sample periods does this automatically. To invalidate stable answers and restart before/after questions as well, post to `/gap`. A reset retains the clock, prompt version and frame counter.
-- Gaps, blank frames and reconnects preserve a moment’s cooldown. After an interruption, a moment that already fired needs two new consecutive negative comparisons before it can fire again.
+- Gaps, blank frames and reconnects preserve a moment’s cooldown. Two consecutive negative comparisons make it ready to fire again. A break or an uncertain comparison interrupts a run of one negative but leaves a completed pair intact.
 - Pass the current `version` to reject stale frames, edits and resets. A change increments the version, leaving unchanged questions intact. A rejected edit keeps the previous set.
 
 **When a reply goes missing**, first decide whether you need the original result.
@@ -76,6 +76,8 @@ Wait for a response before sending the next request on that stream. Another acti
 1. For a frame, retry the identical call to recover the cached result. Do this before editing, resetting or advancing the sequence.
 2. For an edit, read `GET /v1/streams/{id}` or send `{"op":"refresh"}` over the attached WebSocket. Compare the returned `questions` with the intended change before deciding whether to edit again.
 3. To move on, adopt `questions`, `version` and `next_seq` together. In the Python and TypeScript clients, call `stream.refresh()`. If `next_seq` advanced, the server accepted a frame. Move the capture clock forward too. Refresh preserves server-side history but skips any unacknowledged result, including its changes.
+
+Closing releases the stream immediately. If the final reply is lost and another close returns `404`, the end result is unavailable. Treat any unresolved before/after question as unknown.
 
 ## Questions
 

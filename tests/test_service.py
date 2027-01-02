@@ -363,6 +363,57 @@ def test_remote_refresh_after_unacknowledged_edit(monkeypatch):
     scenario(run)
 
 
+@pytest.mark.parametrize("local", [True, False])
+def test_public_gap_preserves_moment_cooldown(local):
+    from spaniel import Question, Remote
+
+    async def run(http, engine):
+        def caller():
+            if local:
+                client = Client()
+                client._runtime = Runtime(engine, shared=True)
+            else:
+                client = Remote(port=http.port)
+            with client.connect(Question("change", "Red changed", "moment", cooldown_ms=2400)) as stream:
+                pulses = []
+                for i, red in enumerate([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1]):
+                    if i == 4:
+                        assert stream.disconnect().kind == "gap"
+                    packet = stream.send(picture(red * 255), time_ms=200 * i)
+                    if i in (3, 7, 11, 15):
+                        assert packet.answers["change"].value is True
+                    pulses.extend(change.time_ms for change in packet.changes)
+                assert pulses == [600, 3000]
+        await asyncio.to_thread(caller)
+    scenario(run)
+
+
+def test_lost_close_reply_cannot_be_replayed(monkeypatch):
+    from spaniel import Remote, RemoteError
+
+    async def run(http, engine):
+        def caller():
+            client = Remote(port=http.port)
+            stream = client.connect("Did red turn on before blue turned off?")
+            stream.send(picture(), time_ms=0)
+            request = client._request
+
+            def lose_once(*args):
+                end = request(*args)
+                assert end["kind"] == "end" and end["changes"][0]["evidence"]["reason"] == "insufficient_evidence"
+                monkeypatch.setattr(client, "_request", request)
+                raise OSError("lost final reply")
+
+            monkeypatch.setattr(client, "_request", lose_once)
+            with pytest.raises(OSError):
+                stream.close()
+            with pytest.raises(RemoteError) as error:
+                stream.close()
+            assert error.value.status == 404 and client.health()["streams"] == 0
+        await asyncio.to_thread(caller)
+    scenario(run)
+
+
 def test_openapi_matches_all_six_types_and_responses():
     import json
     from pathlib import Path

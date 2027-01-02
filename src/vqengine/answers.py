@@ -160,8 +160,9 @@ class Answers:
                     fresh.states[k], fresh.trackers[k] = self.states[k], self.trackers[k]
                 continue
             if unchanged and isinstance(self.states.get(k), Moment):
-                # A reconnect clears partial pairs, but a pulse still needs to rearm.
-                fresh.states[k].fired = self.states[k].fired
+                # Keep the moment's cooldown and armed state, never pre-gap samples.
+                self.states[k].reset()
+                fresh.states[k] = self.states[k]
             reason = "stream_gap" if disconnect else "config_changed" if k in questions else "retired"
             if k in self.trackers:
                 self._write(self.trackers[k].close(t, reason), t)

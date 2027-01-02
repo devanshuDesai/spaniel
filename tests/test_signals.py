@@ -187,6 +187,38 @@ def test_moment_requires_rearming_even_after_discontinuities(break_kind, cooldow
     assert sample(3600)[0].answer == "yes"
 
 
+@pytest.mark.parametrize("break_kind", ["gap", "blank", "disconnect", "abstain"])
+@pytest.mark.parametrize("completed", [False, True])
+def test_moment_remembers_only_completed_rearm(break_kind, completed):
+    rows = compile_questions([Question("bell", "A bell moved", "moment", cooldown_ms=0)])
+    a = Answers(rows, 200)
+
+    def sample(t, vote, **kwargs):
+        return a.frame(t, [None], compare=lambda *_: [vote], **kwargs)
+
+    for t in (0, 200, 400):
+        assert not sample(t, NO)
+    assert sample(600, YES)
+    assert not sample(800, NO if completed else YES)
+    assert not sample(1000, NO)
+    if break_kind == "disconnect":
+        a, _ = a.revise(rows, 1200, 200, disconnect=True)
+    elif break_kind == "blank":
+        assert not sample(1200, YES, empty=True)
+    elif break_kind == "abstain":
+        assert not sample(1200, ABSTAIN)
+    if break_kind != "abstain":
+        for t in (1400, 1600, 1800):
+            assert not sample(t, YES, gap=t == 1400 and break_kind == "gap")
+    # One negative on each side of a break is insufficient. A pair before
+    # the break leaves the detector ready even for the first positive after it.
+    t = 2000 if break_kind != "abstain" else 1400
+    if not completed:
+        assert not sample(t, NO)
+        t += 200
+    assert bool(sample(t, YES)) is completed
+
+
 def test_expired_votes_during_a_stall_never_emit_or_write_an_interval(tmp_path):
     store = IntervalStore(str(tmp_path / "events"))
     f = Filter(votes=2, window_ms=5000, ttl_ms=300, hold_ms=1000)
