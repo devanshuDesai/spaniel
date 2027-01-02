@@ -1,6 +1,6 @@
 # Video examples
 
-[Compare seven questions](#replay) · [Run your own](#vision-model) · [Review an F1 start](#starting-grid)
+[Pipe video through the shell](../docs/pipes.md) · [Compare seven questions](#replay) · [Run your own](#vision-model) · [Review an F1 start](#starting-grid)
 
 Pause the warehouse camera at **5.6 s**. There are two workers in orange vests, one on each side of the tape. Switch questions without moving the playhead, then hit play to see when both reach the right side. Run the commands below from the repository root.
 
@@ -27,6 +27,12 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -e .
 python examples/replay.py all
+```
+
+Try a Unix pipeline before downloading any weights. This counts the number of times the conveyor signal turns on. The sample should print `2`.
+
+```bash
+python examples/replay.py conveyor --output=binary | grep -cx 1
 ```
 
 For each clip, [replay.py](replay.py) decodes five frames per second, extracts a signal and feeds it into [Spaniel’s answer filter](../src/vqcore/answer_state.py). For example, the parking clip produces these changes, in milliseconds from the start of playback.

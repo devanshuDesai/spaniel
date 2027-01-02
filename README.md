@@ -5,8 +5,8 @@
 <h1 align="center">Spaniel</h1>
 
 <p align="center">
-  <strong>Ask your camera a question. Get a JSON event when the answer changes.</strong><br>
-  Real-time video analysis on your own GPU. Free and open source.
+  <strong>Pipe in video. Ask in plain English. Pipe out the answer.</strong><br>
+  Real-time video analysis for the command line. Local, private by default, and open source.
 </p>
 
 <p align="center">
@@ -16,16 +16,27 @@
   <a href="#performance">Benchmarks</a>
 </p>
 
-[![One warehouse feed. The question changes from counting two workers to checking their orange vests to watching both cross the tape. The last answer changes from no to yes.](docs/media/watch.webp)](#try-the-replay)
-
-Your kitchen camera sees motion every time someone makes coffee. You only want a ping when the cat gets on the counter.
+**Open a second checkout when the line gets long.** Give Spaniel a stream and a question. Let the shell handle the rest.
 
 ```bash
-vq watch rtsp://camera/stream \
-  -q "Is a cat on the kitchen counter?"
+curl -fsSL "$CAMERA_URL" |
+  vq --output=int "How many people are waiting in line?" |
+  while read -r n; do
+    if [ "$n" -gt 3 ]; then notify-send "$n waiting. Open another checkout."; fi
+  done
 ```
 
-Spaniel watches a camera or video file, waits for several frames to agree, and writes one line per change. Pipe those lines into a script for [one alert per visit](examples/README.md#home-camera).
+After [setup](#quickstart), use a streamable video URL and Linux’s `notify-send`. Spaniel writes one line when a count settles or changes. Swap in `tee`, a message queue or your own script.
+
+[![One warehouse feed. The question changes from counting two workers to checking their orange vests to watching both cross the tape. The last answer changes from no to yes.](docs/media/watch.webp)](#try-the-replay)
+
+| You want | Run with video on stdin | Standard output |
+| --- | --- | --- |
+| A count | `vq --output=int "How many workers are visible?"` | `0` through `9` (9 or more) |
+| A switch | `vq --output=binary "Is a cat on the counter?"` | `1` for yes, `0` for no |
+| An event stream | `vq watch - --questions-file examples/questions.txt` | JSON lines with time, question, answer and score |
+
+Numeric modes skip unknowns. Diagnostics go to stderr. [Pipelines for home cameras, race starts and shell scripts →](docs/pipes.md)
 
 - **Change the rule midstream.** Edit a text file to switch from counting workers to checking which side of a line they’re on. The camera keeps running.
 - **Ask something you missed.** Enable local memory and search yesterday’s pictures for a question you only thought of today.
@@ -63,7 +74,7 @@ vq models
 
 ### 1. Watch a recording
 
-Run the model on the included 13-second warehouse clip. `--mode none` skips startup compilation for a short test.
+Run the model on the included 13-second warehouse clip. `--mode none` skips startup compilation for a short test. The [pipeline guide](docs/pipes.md#try-it-without-a-gpu) has a CPU-only version.
 
 ```bash
 vq watch docs/media/warehouse.mp4 --mode none \
@@ -122,6 +133,6 @@ Spaniel checks the file before each frame. The count keeps its history while the
 
 ## Explore the project
 
-[CLI guide](docs/guide.md) · [Camera recipes](examples/README.md) · [Architecture](docs/architecture.md) · [Span-03 comparison](docs/comparison.md) · [Contributing](CONTRIBUTING.md)
+[Pipelines](docs/pipes.md) · [CLI guide](docs/guide.md) · [Camera recipes](examples/README.md) · [Architecture](docs/architecture.md) · [Span-03 comparison](docs/comparison.md) · [Contributing](CONTRIBUTING.md)
 
 [Apache 2.0](LICENSE) covers the code. [Models, recordings and fonts](docs/licenses.md) have their own terms. Spaniel is independent of Respan.

@@ -1,0 +1,97 @@
+# Video as a Unix filter
+
+Send video bytes to standard input. Read a line when an answer changes. Spaniel handles the video and the question. Your shell decides what happens next.
+
+[Install the model](../README.md#quickstart) · [CPU example](#try-it-without-a-gpu) · [Camera alerts](#send-one-alert-per-crossing) · [Race starts](#combine-two-signals)
+
+## Try it without a GPU
+
+From a checkout with Python 3.11+, FFmpeg and the base package installed (`python -m pip install -e .`), run the bundled CPU replay.
+
+```bash
+python examples/replay.py warehouse --output=int | tee counts.log
+python examples/replay.py conveyor --output=binary | grep -cx 1
+```
+
+The first prints `0`, `1`, `2`, `1`, `0` on separate lines and saves them. The second prints `2` at the end of the recording. These presets use [camera-specific filters](../examples/README.md#cpu-baseline). Replace the replay with `vq` to ask your own question on your GPU.
+
+## Choose what flows through the pipe
+
+```bash
+cat docs/media/warehouse.mp4 |
+  vq --output=int "How many workers are visible?" --mode none |
+  tee counts.log
+```
+
+```bash
+cat docs/media/conveyor.mp4 |
+  vq --output=binary "Has the pineapple reached the left half?" --mode none |
+  grep -cx 1
+```
+
+| Format | What reaches stdout |
+| --- | --- |
+| `--output=int` | A count in decimal. `9` means nine or more. |
+| `--output=binary` | A text line containing `1` for yes or `0` for no. |
+| `vq watch -` | One JSON object per change, including the question, time, answer and frame score. |
+
+The first stable answer is emitted even if it is zero. **Each later line is a change**, so summing counts won’t give you a total number of distinct people. A running process flushes each line. `grep -c` prints its total only at EOF. Use a `while read` loop for a live response.
+
+Numeric modes skip unknowns. A known value can appear twice if it became unknown in between. Use JSON for a heartbeat-sensitive application and have your listener handle silence and disconnections. JSON reports unknown transitions as `null`. Diagnostics go to stderr. Keep stderr separate from the data pipe.
+
+`vq --output=int "…"` is short for `vq pipe --output=int "…"`. Put `--output` first in the shorthand. Use `vq watch VIDEO` to open a file or RTSP feed directly. The same output modes work with a single compatible question.
+
+```bash
+vq watch docs/media/warehouse.mp4 --count "How many workers are visible?" --output=int --mode none
+vq watch rtsp://camera/stream -q "Is the loading bay blocked?" --output=binary
+```
+
+## Send one alert per crossing
+
+Give `CAMERA_URL` a streamable HTTP video URL. If your camera is in Home Assistant, use its authorized video stream or an exporter that writes video to stdout. A dashboard URL returns a page that FFmpeg can’t decode.
+
+This Bash example prints a message when the toy count first goes above three and rearms at three or below. It’s a counting demo. Never rely on model output for infant safety.
+
+```bash
+set -o pipefail
+curl -fsSL "$CAMERA_URL" |
+  vq --output=int "How many toys are in the crib?" |
+  (
+    above=0
+    while IFS= read -r n; do
+      if [ "$n" -gt 3 ]; then
+        if [ "$above" -eq 0 ]; then printf 'Toy cleanup time (%s)\n' "$n"; fi
+        above=1
+      else
+        above=0
+      fi
+    done
+  )
+```
+
+Replace `printf` with your own notification command. For example, use `notify-send "Toy cleanup time ($n)"` on Linux or pipe the result to your own messaging process. Only the count needs to leave the GPU machine. The [home server recipe](../examples/README.md#home-camera) also shows how to send fixed alert text to a private ntfy topic.
+
+## Combine two signals
+
+“Did the car cross the line before lights out?” depends on the order of two events. Ask for two visible conditions and let a small program compare their changes. On an authorized onboard clip with the lights and the car ahead on the left visible, run the following.
+
+```bash
+set -o pipefail
+curl -fsSL "$ONBOARD_URL" |
+  vq watch - --questions-file examples/onboard.txt --mode none |
+  tee start.jsonl |
+  python3 examples/alerts.py onboard |
+  tee review.jsonl
+```
+
+The [question file](../examples/onboard.txt) asks about the red lights and the front tire relative to a grid line. The [listener](../examples/alerts.py) needs a transition from behind the line to past it while the last light signal is red, within five seconds of seeing red. It emits a paper-only review event. Replay the listener with `python3 examples/alerts.py onboard < start.jsonl` without running inference again.
+
+Line crossing can come later than first movement. Three votes at 5 FPS already span 400 ms. Camera motion, perspective, answer delay and the order in which two answers settle can all change the apparent order. [Review the original frames](../examples/README.md#starting-grid) before drawing conclusions. This pipeline places no orders.
+
+## Handle real streams
+
+- Use a streamable container such as MPEG-TS, fragmented MP4 or MP4 with its metadata up front. For an MP4 with metadata at the end, pass the file path to `vq watch` so FFmpeg can seek.
+- The engine warms up before consuming input. A live producer may buffer or time out. For a live RTSP source, prefer the direct URL so the decoder connects after warmup.
+- Spaniel paces a piped recording in real time. It can drop frames if inference or a downstream consumer falls behind. The summary on stderr includes drop counts.
+- For multiple measurements, use `vq watch - --questions-file examples/questions.txt` and [edit the file while it runs](guide.md#change-questions-while-watching). Numeric output accepts one question of the selected type. A mismatched edit leaves the last valid question active.
+- Use `set -o pipefail` in Bash to surface upstream errors. A camera disconnect ends the run. Decide when to reconnect in the program that launches the pipeline.

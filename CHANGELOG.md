@@ -6,6 +6,8 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The vers
 
 ### Added
 
+- [Unix filters](docs/pipes.md) for video on stdin, one binary value or count per stable change, and JSON Lines for multiple questions.
+
 - `vq watch --questions-file` reloads plain-text questions during playback. Unchanged questions keep their votes.
 - Seven replay presets, an interactive race-start review and an onboard listener for authorized recordings.
 

@@ -1,5 +1,8 @@
 """The command `vq`.
 
+  vq --output=int "How many workers?"        read video from stdin, write one count per change
+  vq --output=binary "Is the door open?"     read video from stdin, write 1 for yes and 0 for no
+  vq watch - -q "Is the door open?"          read video from stdin, write JSON lines
   vq models                                  get the models, and check each file against the lock file
   vq watch VIDEO -q "Is there a dog?"        a running answer to each question, one JSON line for each change
   vq ask MEMORY "Did a truck stop here?"     search the stored pictures for a question that nobody asked before
@@ -74,13 +77,34 @@ def file_rows(text):
     return result
 
 
+def check_output(questions, output):
+    """A stream of bare numbers must always refer to exactly one compatible question."""
+    if output == "json":
+        return
+    kind, flag = {"binary": ("yes_no", "-q"), "int": ("count", "--count")}[output]
+    if len(questions) != 1 or next(iter(questions.values()))["type"] != kind:
+        raise ValueError(f"--output={output} needs exactly one {flag} question")
+
+
+def output_line(change, output):
+    """An unknown value has no numeric representation. Only JSON reports those transitions."""
+    if output == "json":
+        return json.dumps({"time": when(change.t), "question": change.question, "answer": change.answer, "p": change.p})
+    if change.answer is None:
+        return None
+    if output == "binary":
+        return {"yes": "1", "no": "0"}[change.answer]
+    return change.answer
+
+
 class QuestionFile:
     """Read small local files between frames. Report each rejected edit only once."""
 
-    def __init__(self, path):
-        self.path = path
+    def __init__(self, path, output="json"):
+        self.path, self.output = path, output
         self.text = path.read_text(encoding="utf-8")
         self.initial = file_rows(self.text)
+        check_output(self.initial, output)
         self.error = None
 
     def poll(self, current, register):
@@ -91,6 +115,7 @@ class QuestionFile:
             self.text = text
             self.error = None
             updated = file_rows(text)
+            check_output(updated, self.output)
             if updated != current:
                 register(updated)
                 print(f"vq: loaded {len(updated)} questions", file=sys.stderr)
@@ -103,13 +128,18 @@ class QuestionFile:
 
 def rows(a):
     from vqengine.questions import choice, count_digits, yes_no
+    if hasattr(a, "prompt"):
+        if not a.prompt.strip():
+            raise ValueError("give a nonempty question")
+        return {a.prompt: (yes_no if a.output == "binary" else count_digits)(a.prompt)}
     found = {q: yes_no(q) for q in a.question} | {q: count_digits(q) for q in a.count} | {q: choice(q, o) for q, o in a.choice}
     if a.questions_file:
         if found:
             raise ValueError("use --questions-file on its own, without -q, --count or --choice")
-        return QuestionFile(a.questions_file)
+        return QuestionFile(a.questions_file, a.output)
     if not found:
         raise SystemExit("vq watch: give one question or more, with -q, --count, or --choice")
+    check_output(found, a.output)
     return found
 
 
@@ -137,12 +167,17 @@ def drop_unread_output(*_):
 
 
 def do_watch(a):
+    questions = rows(a)
     from vqengine.engine import Setup
     from vqengine.source import SourceFailed
     from vqengine.watch import Counts, Stop, watch
     settings = Settings.load(a.settings) if a.settings else Settings()
-    line = lambda c: print(json.dumps({"time": when(c.t), "question": c.question, "answer": c.answer, "p": c.p}), flush=True)
     stop = Stop()
+
+    def line(change):
+        value = output_line(change, a.output)
+        if value is not None:
+            print(value, flush=True)
 
     def end(*_):
         if stop.running and not stop.asked:                   # one time, so more stops do not give the reader more time
@@ -152,7 +187,7 @@ def do_watch(a):
     signal.signal(signal.SIGTERM, end)                        # from systemd or `kill`
     if signal.getsignal(signal.SIGINT) is not signal.SIG_IGN:      # a shell script that uses `&` tells the command to ignore Ctrl-C
         signal.signal(signal.SIGINT, end)
-    questions, (folder, device, decision), n = rows(a), models_and_device(a), Counts()
+    (folder, device, decision), n = models_and_device(a), Counts()
     extra = {}
     if isinstance(questions, QuestionFile):
         extra["edits"] = questions
@@ -218,16 +253,22 @@ def parser():
     p.add_argument("--models-dir", type=Path, default=Path("models"))
     p.add_argument("--only", help="names from the lock file, for example decision,heatmap")
     p = command("watch", do_watch, "Answer questions about a video or a camera in real time.")
-    p.add_argument("video", help="a file, or an address that ffmpeg can read, for example rtsp://…")
+    p.add_argument("video", help="a file, an address such as rtsp://…, or - for video on stdin")
+    p.add_argument("--output", choices=("json", "binary", "int"), default="json", help="JSON lines by default. Use binary for one -q or int for one --count")
     p.add_argument("-q", "--question", action="append", default=[], help="a question with the answer yes or no. Repeat it for more questions")
     p.add_argument("--count", action="append", default=[], metavar="QUESTION", help="a question with a number from 0 to 9 as its answer. 9 means 9 or more")
     p.add_argument("--choice", action="append", default=[], type=parse_choice, metavar='"QUESTION? A, B, …"', help="a question with a list of options")
     p.add_argument("--questions-file", type=Path, help="reload on edit. One line per question starting with yes, count or choice")
-    p.add_argument("--memory", type=Path, help="the folder for the answers and the pictures. Without it, nothing stays on disk")
-    p.add_argument("--settings", type=Path, help="a file with the memory window and the rates, see settings.example.toml")
-    model(p)
-    p.add_argument("--low-bit", default="16", help='"fp4" is an experiment: it needs half the GPU memory, and it changes some answers. It needs an RTX 50 GPU and PyTorch 2.13 (default: %(default)s)')
-    p.add_argument("--mode", default="reduce-overhead", help='the mode of torch.compile. "none" starts faster and runs slower (default: %(default)s)')
+    pipe = command("pipe", do_watch, "Read video from stdin and print one number per stable change. The word pipe is optional before --output.")
+    pipe.set_defaults(video="-")
+    pipe.add_argument("--output", required=True, choices=("binary", "int"), help="binary for yes/no (1/0), int for counts (9 means 9+). Unknowns are skipped")
+    pipe.add_argument("prompt", metavar="QUESTION", help="ask about what is visible in one frame")
+    for reader in (p, pipe):
+        reader.add_argument("--memory", type=Path, help="the folder for the answers and the pictures. Without it, nothing stays on disk")
+        reader.add_argument("--settings", type=Path, help="a file with the memory window and the rates, see settings.example.toml")
+        model(reader)
+        reader.add_argument("--low-bit", default="16", help='"fp4" is an experiment: it needs half the GPU memory, and it changes some answers. It needs an RTX 50 GPU and PyTorch 2.13 (default: %(default)s)')
+        reader.add_argument("--mode", default="reduce-overhead", help='the mode of torch.compile. "none" starts faster and runs slower (default: %(default)s)')
     p = command("ask", do_ask, "Search the stored pictures for a thing or an event.")
     p.add_argument("memory", type=Path)
     p.add_argument("question", help="a question with the answer yes or no about one picture, for example \"Is there a white truck?\"")
@@ -243,12 +284,24 @@ def parser():
     return ap
 
 
+def parse_args(argv):
+    # Keep the short filter syntax independent of the watch/ask/history positional arguments.
+    if argv and argv[0].partition("=")[0] == "--output":
+        argv = ["pipe", *argv]
+    return parser().parse_args(argv)
+
+
 def main(argv=None):
-    a = parser().parse_args(argv)
+    a = parse_args(sys.argv[1:] if argv is None else argv)
     try:
         a.run(a)
     except KeyboardInterrupt:
         pass
+    except BrokenPipeError:
+        # A short reader such as head has its answer. watch() has already closed its intervals.
+        # Keep the interpreter's final flush from writing to that same closed pipe.
+        with open(os.devnull, "w") as sink:
+            os.dup2(sink.fileno(), sys.stdout.fileno())
     except ModuleNotFoundError as e:
         raise SystemExit(f'vq: the package {e.name} is not installed. Install the engine with: pip install -e ".[engine]"') from None
     except (ValueError, FileNotFoundError) as e:

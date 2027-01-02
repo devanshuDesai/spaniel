@@ -1,8 +1,12 @@
 # CLI guide
 
-[Install](../README.md#quickstart) · [Try a demo](../examples/README.md) · [Settings](../settings.example.toml) · [Architecture](architecture.md)
+[Install](../README.md#quickstart) · [Unix pipelines](pipes.md) · [Try a demo](../examples/README.md) · [Settings](../settings.example.toml) · [Architecture](architecture.md)
 
 Start with a recording you can replay. Find one moment that should trigger your rule and another that looks similar but shouldn’t. Compare the answers before leaving a camera running.
+
+## Video on stdin
+
+Use `vq --output=binary "Is the door open?"` or `vq --output=int "How many people are waiting?"` with video bytes on standard input. For multiple questions use `vq watch -` and the usual flags. The same numeric formats work on a file or RTSP URL with `vq watch VIDEO --output=int --count "How many workers?"`. [Examples, output rules and video formats](pipes.md)
 
 ## Choose an answer type
 
@@ -65,7 +69,7 @@ This is a sample `vq watch` line. Standard output carries JSON, one change per l
 - **answer** is stable. Yes/no changes require three votes. At 5 FPS the first and third consecutive frames are 400 ms apart. A one-second hold after a change can add delay. Counts use the lower median of recent valid readings. Choices need a majority.
 - **p** describes the raw frame decision. The default yes/no path divides the larger yes or no weight by their sum, ignoring “cannot tell”. For weights 0.009, 0.001 and 0.99 this gives 0.90. It can disagree with the stable answer. Avoid using it as a calibrated probability.
 
-`vq watch` emits changes only. Keep the last answer for each question. Reset your state after a stream restart. The [example listener](../examples/alerts.py) shows how.
+The default JSON format records unknowns as `null`. Numeric output skips them. `vq watch` emits changes only. Keep the last answer for each question. Reset your state after a stream restart. The [example listener](../examples/alerts.py) shows how.
 
 ## Choose what to keep
 

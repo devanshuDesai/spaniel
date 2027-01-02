@@ -142,10 +142,15 @@ document.getElementById('onboard').href = URL.createObjectURL(new Blob([page], {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scene", choices=[*QUESTIONS, "all"])
+    parser.add_argument("--output", choices=("json", "int", "binary"), default="json", help="replay the first question as JSON or one number per change")
     parser.add_argument("--samples", action="store_true", help="include every sample and pixel regions")
     parser.add_argument("--refresh", action="store_true", help="refresh samples.js for all three feeds")
     parser.add_argument("--bundle", type=Path, metavar="FOLDER", help="refresh and export a self-contained offline HTML file")
     args = parser.parse_args()
+    if args.output != "json":
+        expected = "int" if args.scene == "warehouse" else "binary"
+        if args.scene == "all" or args.output != expected or args.samples or args.refresh or args.bundle:
+            parser.error("use warehouse --output=int, or parking/conveyor --output=binary, without export options")
     if args.refresh or args.bundle:
         if args.scene != "all":
             parser.error("select all when rebuilding the viewer")
@@ -154,8 +159,11 @@ def main():
         last = None
         for result in replay(scene):
             if args.samples or result["answer"] != last:
-                event = result if args.samples else {"ms": result["ms"], "answer": result["answer"]}
-                print(json.dumps({"scene": scene, "question": QUESTIONS[scene], **event}), flush=True)
+                if args.output == "json":
+                    event = result if args.samples else {"ms": result["ms"], "answer": result["answer"]}
+                    print(json.dumps({"scene": scene, "question": QUESTIONS[scene], **event}), flush=True)
+                elif result["answer"] is not None:
+                    print(int(result["answer"] == "yes") if args.output == "binary" else result["answer"], flush=True)
             last = result["answer"]
 
 

@@ -57,7 +57,10 @@ class LiveSource(threading.Thread):
         self.lock, self.latest, self.dropped, self.error, self.stop = threading.Condition(), None, 0, None, False
         # By default, the decoder on the CPU keeps one frame for each core and gives it later: 0.7 seconds late with 4 cores and 5 frames per second
         decoder = ["-thread_type", "slice"] if gpu is None else gpu_decoder(gpu)
-        pace = [] if "://" in str(video) else ["-re", *(["-stream_loop", "-1"] if loop else [])]
+        # A download can arrive faster than real time. Pace it like a file so votes still have
+        # meaningful spacing, but never try to seek back to the start of a pipe.
+        video = "pipe:0" if str(video) == "-" else str(video)
+        pace = [] if "://" in video else ["-re", *(["-stream_loop", "-1"] if loop and video != "pipe:0" else [])]
         h, w = SIZE                                           # a 1080p picture stays as it is. Another size keeps its shape and gets black borders
         shape = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
         cmd = ["ffmpeg", "-nostdin", "-v", "error", *decoder, *pace, "-i", str(video), "-vf", f"fps={fps},{shape}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
