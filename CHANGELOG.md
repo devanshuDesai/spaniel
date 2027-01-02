@@ -10,6 +10,9 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The vers
 
 ### Added
 
+- [Python and async clients](docs/python.md), a loopback [HTTP and WebSocket API](docs/api.md), and [clients for TypeScript, Go, Rust, Java and C++](sdk/README.md). Edit questions without interrupting the video. Retry the last frame or refresh a stream after a lost edit reply.
+- A [local playground](examples/studio/README.md) for trying prompts on real clips, inspecting evidence and exporting JSON Lines.
+- [Moment pulses, boxes, points and heatmaps](docs/api.md#questions), per-question filters, raw frame results and opt-in camera retries. Node readers can keep the latest waiting sample and report drops.
 - [Installation from scratch](docs/install.md), a [CLI reference](docs/reference.md), and livestream recipes.
 - `spaniel models --list` prints download sizes. `spaniel models --check` verifies local files offline. The installer fetches only missing or mismatched files.
 
@@ -23,7 +26,7 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The vers
 - Three real camera recordings, animated README examples and an [offline viewer](examples/README.md) for CPU examples and local model logs.
 - A [CLI guide](docs/guide.md) covering change events, history and troubleshooting.
 
-- The command `spaniel`: `models`, `watch`, `pipe`, `ask`, and `history`.
+- The `spaniel` command includes `models`, `watch`, `pipe`, `serve`, `ask` and `history`.
 - The package `vqengine`, with the engine, and the package `vqcore`, with the rules and the stores.
 - `benchmarks` for speed, and `evals` for accuracy. The [wiki](../../wiki) has the results.
 - Video of any size. Before, the engine needed 1920 by 1080.
@@ -31,6 +34,10 @@ The format is [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The vers
 
 ### Corrected
 
+- Expired votes can no longer confirm an answer during a stall. Custom score thresholds use the original score before display rounding.
+- Gaps and reconnects preserve moment cooldowns. Timing out a manual async operation closes its stream and allows the caller to await cleanup again.
+- The playground keeps the latest submitted edit while paused and recovers the next frame position after a lost reply.
+- Closing the decoder releases its pipes and clears references to old frame buffers before the next connection.
 - A video that the CPU decodes had a delay of one frame for each core. It has no such delay now.
 - `spaniel ask` needs the package `protobuf`, and the installation did not include it.
 - After a crash, an answer that stayed the same for hours keeps its time. Before, its time could become zero.

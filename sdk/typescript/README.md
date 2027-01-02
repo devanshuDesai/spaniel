@@ -37,7 +37,7 @@ for await (const result of client.watch("../../docs/media/warehouse.mp4", [
 `watch(source, questions, { transport, signal, sampling })` reads a local video, FFmpeg address, `"-"` for stdin or a JPEG/PNG file. Breaking the loop closes the stream and decoder. An `AbortSignal` can interrupt the local decoder. Process errors omit the source address.
 
 - **Recordings** use `sampling: "ordered"` by default. Spaniel processes every FFmpeg sample at fixed time steps from zero. A slow consumer can fall behind a live feed.
-- **Live cameras** can use `sampling: "latest"`. While a frame is being processed, the reader keeps only the newest waiting sample. `result.dropped` counts overwritten samples since the previous send. Times measure milliseconds since the first decoded sample. In this mode local recordings play at their original rate. Stdin, devices and network feeds can drain a backlog as fast as the decoder allows. The reader cannot count losses upstream or remove buffering inside the camera or FFmpeg. Supply `send` with camera timestamps when capture time matters.
+- **Live cameras** can use `sampling: "latest"`. While a frame is being processed, the reader keeps only the newest waiting sample. `result.dropped` counts overwritten samples since the previous send. Times measure milliseconds since the first decoded sample. To play a recording at its original rate in this mode, supply a plain file path. FFmpeg addresses including `file:` URLs, stdin and devices can drain a backlog as fast as the decoder allows. The reader cannot count upstream losses or remove buffering inside the camera or FFmpeg. Supply `send` with camera timestamps when capture time matters.
 
 ```js
 for await (const result of client.watch(process.env.CAMERA_URL,

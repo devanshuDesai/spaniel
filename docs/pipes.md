@@ -139,7 +139,7 @@ Line crossing can come later than first movement. Three votes at 5 FPS already s
 
 - Use a streamable container such as MPEG-TS, fragmented MP4 or MP4 with its metadata up front. For an MP4 with metadata at the end, pass the file path to `spaniel watch` so FFmpeg can seek.
 - The engine warms up before consuming input. A live producer may buffer or time out. For a live RTSP source, prefer the direct URL so the decoder connects after warmup.
-- Spaniel paces a piped recording in real time. It can drop frames if inference or a downstream consumer falls behind. The summary on stderr includes drop counts.
+- The CLI paces stdin in real time, including recorded video downloaded faster than playback. This can leave a live pipe behind if it starts with a backlog. Prefer a direct live URL when possible. The [Node reader](../sdk/typescript/README.md#watch-a-video-in-node) can drain buffered stdin with `sampling: "latest"`. A slow model or consumer can drop samples. Check the CLI summary on stderr or the Node result’s `dropped` count.
 - For multiple measurements, use `spaniel watch - --questions-file examples/questions.txt` and [edit the file while it runs](guide.md#change-questions-while-watching). Numeric output accepts one question of the selected type. A mismatched edit leaves the last valid question active.
 - Use `set -o pipefail` in Bash to surface upstream errors. For a direct camera URL add `--reconnect 3`. It clears stale signals and retries with bounded backoff. If the camera comes through a pipe, restart the producer and consumer together.
 
