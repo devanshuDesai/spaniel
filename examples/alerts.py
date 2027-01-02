@@ -1,4 +1,4 @@
-"""Turn vq watch changes on stdin into kitchen alerts or paper-only race signals."""
+"""Turn spaniel watch changes on stdin into kitchen alerts or paper-only race signals."""
 
 import argparse
 import json

@@ -1,7 +1,7 @@
 """Measure three fixed-camera clips and run Spaniel's real answer filter on CPU.
 
 These deliberately narrow pixel tests only work for the supplied cameras.
-For open-ended questions use vq watch. No model weights are used here.
+For open-ended questions use spaniel watch. No model weights are used here.
 """
 import argparse
 import base64

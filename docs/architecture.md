@@ -4,7 +4,7 @@
 
 The same frame can answer several questions. Spaniel computes its visual features once for the decision model and isolates each question with an attention mask. Changing the question text within the token budget preserves the compiled tensor shapes.
 
-The diagram shows the full benchmark engine. The CLI runs the live path in `vq watch` and loads separate models in `vq ask`. Tracking, short text and scheduling historical jobs between frames are available in the benchmarks.
+The diagram shows the full benchmark engine. The CLI runs the live path in `spaniel watch` and loads separate models in `spaniel ask`. Tracking, short text and scheduling historical jobs between frames are available in the benchmarks.
 
 ```mermaid
 flowchart LR
@@ -36,7 +36,7 @@ The frame passes have fixed shapes. The CLI warms the initial question budget be
 
 For a [before/after question](guide.md#ask-which-happened-first), `watch.Answers` ignores the single-frame vote. `Engine.compare` takes the cached visual tokens and deep-stack features from the frame three samples back and the current frame. One extra text pass per pending question scores two independent prompts against both images in chronological order. Each yes or no vote needs at least 0.6 of the three-option probability. `vqcore.temporal.EventOrder` keeps the time range of the first positive comparison in each confirmed run. It compares the two ranges only after both runs reach three votes. No joint probability is inferred.
 
-`vq ask` uses the same rule on pairs of saved pictures. It bypasses the similarity index because the order of the samples matters. Neither this scan nor the extra live text passes are included in the single-frame benchmarks.
+`spaniel ask` uses the same rule on pairs of saved pictures. It bypasses the similarity index because the order of the samples matters. Neither this scan nor the extra live text passes are included in the single-frame benchmarks.
 
 ## The time between two frames
 
@@ -66,7 +66,7 @@ A count or a duration needs all pictures of the range and not only the best ones
 
 | `vqengine` | Function |
 | --- | --- |
-| `cli`, `watch`, `ask`, `memory` | The command `vq`, and the folder of a memory |
+| `cli`, `watch`, `ask`, `memory` | The command `spaniel`, and the folder of a memory |
 | `engine` | The frame job and the gap jobs, with all compiled programs |
 | `questions` | The text of each type of question, and how to read its answer |
 | `library` | The models as the library `transformers` runs them. The compiled programs start from these |

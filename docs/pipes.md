@@ -2,7 +2,7 @@
 
 Send video bytes to standard input. Read a line when an answer changes. Spaniel handles the video and the question. Your shell decides what happens next.
 
-[Install the model](../README.md#quickstart) · [CPU example](#try-it-without-a-gpu) · [Camera alerts](#send-one-alert-per-crossing) · [Race starts](#combine-two-signals)
+[Install the engine](install.md) · [Livestreams](#connect-a-livestream) · [All flags](reference.md) · [CPU example](#try-it-without-a-gpu) · [Camera alerts](#send-one-alert-per-crossing) · [Race starts](#combine-two-signals)
 
 ## Try it without a GPU
 
@@ -13,19 +13,55 @@ python examples/replay.py warehouse --output=int | tee counts.log
 python examples/replay.py conveyor --output=binary | grep -cx 1
 ```
 
-The first prints `0`, `1`, `2`, `1`, `0` on separate lines and saves them. The second prints `2` at the end of the recording. These presets use [camera-specific filters](../examples/README.md#cpu-baseline). Replace the replay with `vq` to ask your own question on your GPU.
+The first prints `0`, `1`, `2`, `1`, `0` on separate lines and saves them. The second prints `2` at the end of the recording. These presets use [camera-specific filters](../examples/README.md#cpu-baseline). Replace the replay with `spaniel` to ask your own question on your GPU.
+
+## Connect a livestream
+
+Spaniel reads the video frames that your FFmpeg build can decode. It ignores audio. A watch page is HTML. A direct media URL points to video or a playlist. Use streams you have permission to process.
+
+| Source | Route |
+| --- | --- |
+| Local MP4, MOV, MKV or WebM | `spaniel watch recording.mp4 -q "Is the line moving?"`. A file path lets FFmpeg seek. |
+| RTSP camera or direct HLS playlist | `spaniel watch "$STREAM_URL" --count "How many people are waiting?"` |
+| YouTube watch page | Let `yt-dlp` select a stream and write media to stdout. |
+| Webcam, screen capture or custom decoder | Encode a streamable container and pass it to `spaniel watch -`. |
+
+### YouTube with yt-dlp
+
+Install [yt-dlp](https://github.com/yt-dlp/yt-dlp#installation) in your active environment. Set `YOUTUBE_URL` to a public livestream you can access. Some sites also need a [supported JavaScript runtime](https://github.com/yt-dlp/yt-dlp/wiki/EJS). Use Bash so `pipefail` reports upstream errors.
+
+```bash
+python -m pip install -U "yt-dlp[default]"
+set -o pipefail
+yt-dlp --no-playlist -f 'bv*[protocol^=m3u8]/bv*' --hls-use-mpegts -o - "$YOUTUBE_URL" |
+  spaniel --output=binary "Did the car move before the lights went out?" --mode none
+```
+
+This prefers a single HLS video stream and falls back to another video format. `-o -` sends video bytes through the pipe. For JSON and timing evidence, replace the last line with `spaniel watch - -q "Did the car move before the lights went out?" --mode none`. For multiple measurements, use `spaniel watch - --questions-file examples/questions.txt`.
+
+Playlist segments, network buffering, model warmup and the source’s own broadcast delay can add seconds. Direct URLs can expire. A platform can restrict access or require authentication. Expect to restart a disconnected pipeline. DRM-protected video is outside this workflow.
+
+### Linux webcam
+
+```bash
+ffmpeg -hide_banner -loglevel error -f v4l2 -i /dev/video0 \
+  -an -c:v libx264 -preset ultrafast -tune zerolatency -f mpegts - |
+  spaniel watch - --count "How many chairs are occupied?" --mode none
+```
+
+Change the device path for your machine. This example requires FFmpeg with Video4Linux2 and libx264. If your input is already encoded, you can often remux to MPEG-TS with `-c:v copy` to save CPU time.
 
 ## Choose what flows through the pipe
 
 ```bash
 cat docs/media/warehouse.mp4 |
-  vq --output=int "How many workers are visible?" --mode none |
+  spaniel --output=int "How many workers are visible?" --mode none |
   tee counts.log
 ```
 
 ```bash
 cat docs/media/conveyor.mp4 |
-  vq --output=binary "Has the pineapple reached the left half?" --mode none |
+  spaniel --output=binary "Has the pineapple reached the left half?" --mode none |
   grep -cx 1
 ```
 
@@ -33,17 +69,17 @@ cat docs/media/conveyor.mp4 |
 | --- | --- |
 | `--output=int` | A count in decimal. `9` means nine or more. |
 | `--output=binary` | A text line containing `1` for yes or `0` for no. |
-| `vq watch -` | One JSON object per change, including the question, time, answer and frame score. |
+| `spaniel watch -` | One JSON object per change, including the question, time, answer and frame score. |
 
 The first stable answer is emitted even if it is zero. **Each later line is a change**, so summing counts won’t give you a total number of distinct people. A running process flushes each line. `grep -c` prints its total only at EOF. Use a `while read` loop for a live response.
 
 Numeric modes skip unknowns. A known value can appear twice if it became unknown in between. Use JSON for a heartbeat-sensitive application and have your listener handle silence and disconnections. JSON reports unknown transitions as `null`. Diagnostics go to stderr. Keep stderr separate from the data pipe.
 
-`vq --output=int "…"` is short for `vq pipe --output=int "…"`. Put `--output` first in the shorthand. Use `vq watch VIDEO` to open a file or RTSP feed directly. The same output modes work with a single compatible question.
+`spaniel --output=int "…"` is short for `spaniel pipe --output=int "…"`. Put `--output` first in the shorthand. Use `spaniel watch VIDEO` to open a file or RTSP feed directly. The same output modes work with a single compatible question.
 
 ```bash
-vq watch docs/media/warehouse.mp4 --count "How many workers are visible?" --output=int --mode none
-vq watch rtsp://camera/stream -q "Is the loading bay blocked?" --output=binary
+spaniel watch docs/media/warehouse.mp4 --count "How many workers are visible?" --output=int --mode none
+spaniel watch rtsp://camera/stream -q "Is the loading bay blocked?" --output=binary
 ```
 
 ## Send one alert per crossing
@@ -55,7 +91,7 @@ This Bash example prints a message when the toy count first goes above three and
 ```bash
 set -o pipefail
 curl -fsSL "$CAMERA_URL" |
-  vq --output=int "How many toys are in the crib?" |
+  spaniel --output=int "How many toys are in the crib?" |
   (
     above=0
     while IFS= read -r n; do
@@ -77,10 +113,10 @@ For a single decision, put the two events in the same question.
 
 ```bash
 curl -fsSL "$ONBOARD_URL" |
-  vq --output=binary "Did the car move before the lights went out?" --mode none
+  spaniel --output=binary "Did the car move before the lights went out?" --mode none
 ```
 
-The first confirmed pair gives `1` for movement first or `0` for lights out first. Overlapping times or missing evidence produce no number. Use `vq watch start.mp4 -q "Did the car move before the lights went out?"` to see the [time ranges and any uncertainty](guide.md#ask-which-happened-first). Include a steady view before the start. At 5 FPS the compared frames are about 600 ms apart. Use this to find footage for review.
+The first confirmed pair gives `1` for movement first or `0` for lights out first. Overlapping times or missing evidence produce no number. Use `spaniel watch start.mp4 -q "Did the car move before the lights went out?"` to see the [time ranges and any uncertainty](guide.md#ask-which-happened-first). Include a steady view before the start. At 5 FPS the compared frames are about 600 ms apart. Use this to find footage for review.
 
 ### Write a custom grid-line rule
 
@@ -89,7 +125,7 @@ For a different measurement, flag a tire crossing a line while the lights are st
 ```bash
 set -o pipefail
 curl -fsSL "$ONBOARD_URL" |
-  vq watch - --questions-file examples/onboard.txt --mode none |
+  spaniel watch - --questions-file examples/onboard.txt --mode none |
   tee start.jsonl |
   python3 examples/alerts.py onboard |
   tee review.jsonl
@@ -101,8 +137,8 @@ Line crossing can come later than first movement. Three votes at 5 FPS already s
 
 ## Handle real streams
 
-- Use a streamable container such as MPEG-TS, fragmented MP4 or MP4 with its metadata up front. For an MP4 with metadata at the end, pass the file path to `vq watch` so FFmpeg can seek.
+- Use a streamable container such as MPEG-TS, fragmented MP4 or MP4 with its metadata up front. For an MP4 with metadata at the end, pass the file path to `spaniel watch` so FFmpeg can seek.
 - The engine warms up before consuming input. A live producer may buffer or time out. For a live RTSP source, prefer the direct URL so the decoder connects after warmup.
 - Spaniel paces a piped recording in real time. It can drop frames if inference or a downstream consumer falls behind. The summary on stderr includes drop counts.
-- For multiple measurements, use `vq watch - --questions-file examples/questions.txt` and [edit the file while it runs](guide.md#change-questions-while-watching). Numeric output accepts one question of the selected type. A mismatched edit leaves the last valid question active.
+- For multiple measurements, use `spaniel watch - --questions-file examples/questions.txt` and [edit the file while it runs](guide.md#change-questions-while-watching). Numeric output accepts one question of the selected type. A mismatched edit leaves the last valid question active.
 - Use `set -o pipefail` in Bash to surface upstream errors. A camera disconnect ends the run. Decide when to reconnect in the program that launches the pipeline.

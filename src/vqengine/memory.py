@@ -1,4 +1,4 @@
-"""The folder of a memory: `answers.sqlite`, `pictures.db`, the pictures, and their vectors. `vq watch` writes it, and `vq ask` and `vq history` read it."""
+"""The folder of a memory: `answers.sqlite`, `pictures.db`, the pictures, and their vectors. `spaniel watch` writes it, and `spaniel ask` and `spaniel history` read it."""
 import fcntl
 import os
 import time
@@ -25,5 +25,5 @@ def alone(memory):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         lock.close()
-        raise ValueError(f"another vq watch uses the folder {memory}") from None
+        raise ValueError(f"another spaniel watch uses the folder {memory}") from None
     return lock

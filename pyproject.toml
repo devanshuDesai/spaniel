@@ -19,7 +19,7 @@ engine = ["torch>=2.13", "torchvision", "transformers>=5.27,<6", "timm>=1.0", "p
 dev = ["msgpack>=1", "pytest>=9", "pytest-xdist>=3", "ruff>=0.14"]
 
 [project.scripts]
-vq = "vqengine.cli:main"
+spaniel = "vqengine.cli:main"
 
 [build-system]
 requires = ["setuptools>=77"]

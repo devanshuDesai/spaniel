@@ -8,7 +8,7 @@ The questions and their known answers are in this folder. The videos are not: th
 
 ## Questions about the past
 
-You need the packages (`pip install -e ".[engine,dev]"`), the models (`vq models`), and `ffmpeg`. Get the videos of the question set `questions_new`. This is about 1 GB:
+You need the packages (`pip install -e ".[engine,dev]"`), the models (`spaniel models`), and `ffmpeg`. Get the videos of the question set `questions_new`. This is about 1 GB:
 
 ```bash
 bash evals/search/get_new_videos.sh data/search_new

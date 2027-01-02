@@ -4,7 +4,7 @@ The code of this repository has the [Apache License 2.0](../LICENSE). The demo f
 
 ## Models
 
-`vq models` downloads the default models. `src/vqengine/models.lock.json` has the revision and the checksum of each file. `benchmarks/get_second_model.sh` gets the optional sixth model. `src/vqengine/models.py` has the list of permitted licenses.
+`spaniel models` downloads the default models. `src/vqengine/models.lock.json` has the revision and the checksum of each file. `benchmarks/get_second_model.sh` gets the optional sixth model. `src/vqengine/models.py` has the list of permitted licenses.
 
 | Use | Model | License on the model card | License file of the original code |
 | --- | --- | --- | --- |

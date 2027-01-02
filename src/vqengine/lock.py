@@ -1,6 +1,6 @@
 """The lock file of the models: for each one its revision, the SHA-256 of each file, its license, and the status of the license check.
 
-Users call `vq models`, which gets the models and checks them (`get`). Developers change the lock file:
+Users call `spaniel models`, which gets the models and checks them (`get`). Developers change the lock file:
 
   python -m vqengine.lock make   [--models-dir models] [--only decision,detector]
   python -m vqengine.lock verify [--models-dir models]
@@ -13,6 +13,7 @@ import hashlib
 import importlib.metadata
 import json
 import platform
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -127,33 +128,94 @@ def make(models_dir: Path, lock_path: Path, only: list | None) -> dict:
     return lock
 
 
-def wrong_files(folder: Path, files: dict) -> list[str]:
-    """The files of a model that are missing or differ from the lock file."""
-    out = []
+def file_errors(folder: Path, files: dict) -> dict[str, str]:
+    errors = {}
     for rel, want in files.items():
         p = folder / rel
         if not p.is_file():
-            out.append(f"missing file {rel}")
+            errors[rel] = f"missing file {rel}"
         elif p.stat().st_size != want["bytes"] or sha256(p) != want["sha256"]:
-            out.append(f"file {rel} differs from the lock file")
-    return out
+            errors[rel] = f"file {rel} differs from the lock file"
+    return errors
 
 
-def get(models_dir: Path, names: list | None = None) -> None:
-    """Download the models at their locked revisions, and check each file. A model that is there and correct stays as it is."""
-    from huggingface_hub import snapshot_download
+def wrong_files(folder: Path, files: dict) -> list[str]:
+    """The files of a model that are missing or differ from the lock file."""
+    return list(file_errors(folder, files).values())
+
+
+def selected_models(names=None, *, include_optional=False):
+    """Validate the entire selection before starting a potentially large download."""
     models = json.loads(LOCK.read_text())["models"]
-    for name in names or DEFAULT:
+    selected = names if names is not None else (models if include_optional else DEFAULT)
+    for name in selected:
         if name not in models:
-            raise ValueError(f"no model has the name {name}. The names are {', '.join(models)}")
-        m = models[name]
+            raise ValueError(f"no model has the name {name!r}. The names are {', '.join(models)}")
+    return {name: models[name] for name in selected}
+
+
+def install_command(models_dir, names=None):
+    args = ["spaniel", "models", "--models-dir", str(models_dir)]
+    if names:
+        args.extend(["--only", ",".join(names)])
+    return shlex.join(args)
+
+
+def list_models(models_dir, names=None):
+    models = selected_models(names, include_optional=True)
+    for name, m in models.items():
+        path = models_dir / m["repo"].split("/")[-1]
+        group = "default" if name in DEFAULT else "optional"
+        print(f"{name:15} {group:8} {m['total_bytes'] / 1e9:5.2f} GB  {path}")
+    total = sum(m["total_bytes"] for k, m in models.items() if names or k in DEFAULT)
+    print(f"{'Selected' if names else 'Default'} download: {total / 1e9:.2f} GB")
+
+
+def require_weights(models_dir, decision, companions):
+    """Fast startup check of the pinned models. Full hashing belongs in models --check."""
+    models = selected_models(include_optional=True)
+    missing = []
+    for name, m in models.items():
+        folder = Path(models_dir) / m["repo"].split("/")[-1]
+        if name not in companions and folder != Path(models_dir) / decision:
+            continue
+        for rel, spec in m["files"].items():
+            if rel == "config.json" or rel.endswith(".safetensors"):
+                path = folder / rel
+                if not path.is_file() or path.stat().st_size != spec["bytes"]:
+                    missing.append(name)
+                    break
+    if missing:
+        raise ValueError(f"missing or incomplete models: {', '.join(missing)}. Run {install_command(models_dir, missing)}")
+
+
+def get(models_dir: Path, names: list | None = None, *, check=False) -> None:
+    """Verify pinned files. Downloads and repairs happen only outside offline check mode."""
+    failed = []
+    for name, m in selected_models(names).items():
         folder = models_dir / m["repo"].split("/")[-1]
-        if wrong_files(folder, m["files"]):
-            print(f"{name}: {m['repo']}, {m['total_bytes'] / 1e9:.1f} GB", flush=True)
-            snapshot_download(m["repo"], revision=m["revision"], local_dir=folder)
-            if wrong := wrong_files(folder, m["files"]):
+        files = m["files"]
+        bad = list(file_errors(folder, files))
+        if bad and check:
+            failed.append(name)
+            print(f"{name}: {len(bad)} missing or mismatched in {folder} (first: {bad[0]})")
+            continue
+        if bad:
+            from huggingface_hub import snapshot_download
+            size = sum(files[rel]["bytes"] for rel in bad)
+            print(f"{name}: {m['repo']}, {size / 1e9:.2f} GB", flush=True)
+            try:
+                # A cached hub revision alone cannot tell us whether a file was damaged locally.
+                snapshot_download(m["repo"], revision=m["revision"], local_dir=folder, allow_patterns=bad,
+                                  force_download=any((folder / rel).is_file() for rel in bad))
+            except Exception as exc:
+                raise ValueError(f"could not download {m['repo']} ({type(exc).__name__}: {exc}). "
+                                 f"Check Hugging Face access and free disk space, then retry {install_command(models_dir, names)}") from None
+            if wrong := wrong_files(folder, files):
                 raise ValueError(f"{folder}: {'; '.join(wrong)}")
         print(f"{name}: {folder} is correct", flush=True)
+    if failed:
+        raise ValueError(f"model check failed. Run {install_command(models_dir, failed)}")
 
 
 def verify(models_dir: Path, lock_path: Path) -> bool:

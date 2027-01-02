@@ -27,6 +27,7 @@ from vqengine.fixed_pass import FixedFramePass
 from vqengine.images import GRID, SIZE, FrameImages, Resize, empty_picture
 from vqengine.library import Models
 from vqengine.live_tracks import LiveTracks
+from vqengine.lock import require_weights
 from vqengine.models import DECISION
 from vqengine.questions import L4_ROWS, LOADS, TOKEN_SIZES, box_row, tokens, yes_no
 from vqengine.runtime import compiled, step_begin
@@ -107,6 +108,8 @@ class Engine:
         self.setup, self.device, self.dtype = setup, setup.device, setup.dtype
         device = setup.device
         self.parts, self.load = parts, load
+        if "localization" in parts:
+            require_weights(setup.models_dir, setup.decision, ("heatmap", "detector", "tracker"))
         r = self.models = Models(setup.models_dir, setup.decision, device, self.dtype)
         self.declared, self.ms = defaultdict(lambda: 40.0), defaultdict(list)
         self.newest = -1

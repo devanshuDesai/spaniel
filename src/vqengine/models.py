@@ -22,4 +22,7 @@ MODELS = {
 DECISION = MODELS["decision"]["repo"].split("/")[1]            # the folder of the default decision model in `models/`
 UPSTREAM_LICENSE_READ = "2026-12-16: the license file of the upstream repository is the standard Apache License 2.0 text"
 
+# Available in --help even when the engine extra is absent. Keep in sync with low_bit.PLANS.
+LOW_BIT_MODES = ("16", "fp8", "fp4", "fp4_text", "fp4_text_fp8_vision", "fp4_mlp_fp8_rest")
+
 PACKAGES = ["torch", "torchvision", "transformers", "timm", "tokenizers", "safetensors", "huggingface_hub", "numpy", "pillow"]

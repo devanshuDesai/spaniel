@@ -1,12 +1,14 @@
-"""The command `vq`.
+"""Spaniel turns video into answers you can pipe into another program.
 
-  vq --output=int "How many workers?"        read video from stdin, write one count per change
-  vq --output=binary "Is the door open?"     read video from stdin, write 1 for yes and 0 for no
-  vq watch - -q "Is the door open?"          read video from stdin, write JSON lines
-  vq models                                  get the models, and check each file against the lock file
-  vq watch VIDEO -q "Is there a dog?"        a running answer to each question, one JSON line for each change
-  vq ask MEMORY "Did a truck stop here?"     search the stored pictures for a question that nobody asked before
-  vq history MEMORY                          the events that `vq watch` stored
+  spaniel models --list                          inspect available models
+  spaniel models                                 download and verify the default set
+  spaniel watch VIDEO -q "Is the gate closed?"    print a JSON line on each change
+  spaniel --output=int "How many workers?"        read stdin, print counts
+  spaniel --output=binary "Is the door open?"     read stdin, print 1 or 0
+  spaniel ask MEMORY "Is there a truck?"          search stored pictures
+  spaniel history MEMORY                          read saved answer intervals
+
+Run spaniel COMMAND --help for parameters. Use spaniel pipe --help for stdin options.
 """
 import argparse
 import json
@@ -21,7 +23,7 @@ from pathlib import Path
 from vqcore.intervals import IntervalStore
 from vqcore.settings import Settings, window_ms
 from vqengine.memory import ANSWERS, PICTURES, STREAM
-from vqengine.models import DECISION
+from vqengine.models import DECISION, LOW_BIT_MODES, MODELS
 
 UNREAD_S = 5                                                  # after a stop, the time for a reader of our output that is slow
 
@@ -121,11 +123,11 @@ class QuestionFile:
             check_output(updated, self.output)
             if updated != current:
                 register(updated)
-                print(f"vq: loaded {len(updated)} questions", file=sys.stderr)
+                print(f"spaniel: loaded {len(updated)} questions", file=sys.stderr)
                 return updated
         except (OSError, ValueError) as exc:
             if str(exc) != self.error:
-                print(f"vq: keeping previous questions ({exc})", file=sys.stderr)
+                print(f"spaniel: keeping previous questions ({exc})", file=sys.stderr)
             self.error = str(exc)
 
 
@@ -141,7 +143,7 @@ def rows(a):
             raise ValueError("use --questions-file on its own, without -q, --count or --choice")
         return QuestionFile(a.questions_file, a.output)
     if not found:
-        raise SystemExit("vq watch: give one question or more, with -q, --count, or --choice")
+        raise SystemExit("spaniel watch: give one question or more, with -q, --count, or --choice")
     check_output(found, a.output)
     return found
 
@@ -151,17 +153,24 @@ def models_and_device(a):
     device = torch.device(a.device or ("cuda:0" if torch.cuda.is_available() else "cpu"))
     folder = a.models_dir / a.decision
     if not folder.is_dir():
-        raise SystemExit(f"{folder} does not exist. Get the models with: vq models --models-dir {a.models_dir}")
+        from vqengine.lock import install_command
+        small = MODELS["decision_small"]["repo"].split("/")[-1]
+        selected = ["decision_small", "heatmap", "detector", "tracker"] if a.decision == small else None
+        raise SystemExit(f"{folder} does not exist. Install the models with {install_command(a.models_dir, selected)}")
     return a.models_dir, device, a.decision
 
 
 def do_models(a):
-    from vqengine.lock import get
-    get(a.models_dir, a.only.split(",") if a.only else None)
+    from vqengine.lock import get, list_models
+    names = [name.strip() for name in a.only.split(",")] if a.only is not None else None
+    if a.list:
+        list_models(a.models_dir, names)
+    else:
+        get(a.models_dir, names, check=a.check)
 
 
 def drop_unread_output(*_):
-    """Another program can keep our output pipe full, for example `vq watch … | less`. After a stop, such a pipe must not hold the end."""
+    """Another program can keep our output pipe full, for example `spaniel watch … | less`. After a stop, such a pipe must not hold the end."""
     for fd in (1, 2):
         p = select.poll()
         p.register(fd, select.POLLOUT)
@@ -182,7 +191,7 @@ def do_watch(a):
         if value is not None:
             print(value, flush=True)
         elif getattr(change, "evidence", None):
-            print(f"vq: temporal answer unknown ({change.evidence['reason']})", file=sys.stderr)
+            print(f"spaniel: temporal answer unknown ({change.evidence['reason']})", file=sys.stderr)
 
     def end(*_):
         if stop.running and not stop.asked:                   # one time, so more stops do not give the reader more time
@@ -200,7 +209,7 @@ def do_watch(a):
     try:
         watch(a.video, questions, Setup(folder, device, decision, a.low_bit, a.mode if device.type == "cuda" else "none"), settings, a.memory, line, counts=n, stop=stop, **extra)
     except SourceFailed as e:                                 # no address in a message: it can have the password of the camera
-        raise SystemExit(f"vq: {e}") from None
+        raise SystemExit(f"spaniel: {e}") from None
     finally:
         print(f"{n.done} frames done, {n.dropped} frames dropped because the engine was late, {n.lost} pictures lost because the disk or the CPU was late", file=sys.stderr)
         if n.dropped > n.done:                                # an answer needs 3 frames that agree in a short time
@@ -211,14 +220,14 @@ def do_watch(a):
     if stop.asked:
         return
     if not n.done:
-        raise SystemExit("vq: no frame came from the video")
+        raise SystemExit("spaniel: no frame came from the video")
     if "://" in a.video:                                      # a camera has no end. The exit code lets systemd start again
-        raise SystemExit("vq: the camera stopped")
+        raise SystemExit("spaniel: the camera stopped")
 
 
 def do_ask(a):
     if not (a.memory / PICTURES).exists():
-        raise SystemExit(f"{a.memory} has no stored pictures. `vq watch VIDEO -q … --memory {a.memory}` makes them")
+        raise SystemExit(f"{a.memory} has no stored pictures. `spaniel watch VIDEO -q … --memory {a.memory}` makes them")
     import torch
 
     from vqcore.temporal import parse_order
@@ -244,13 +253,13 @@ def do_ask(a):
 
 def do_history(a):
     if not (a.memory / ANSWERS).exists():
-        raise SystemExit(f"{a.memory} has no stored answers. `vq watch VIDEO -q … --memory {a.memory}` makes them")
+        raise SystemExit(f"{a.memory} has no stored answers. `spaniel watch VIDEO -q … --memory {a.memory}` makes them")
     for r in IntervalStore.read(a.memory / ANSWERS, STREAM, 0 if a.last is None else round(time.time() * 1000) - a.last):
         print(json.dumps({"from": when(r.t_on), "to": None if r.t_off is None else when(r.t_off), "question": r.question, "value": r.value, "end": r.end_cause}))
 
 
 def parser():
-    ap = argparse.ArgumentParser(prog="vq", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="spaniel", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(required=True, metavar="COMMAND")
 
     def command(name, run, text):
@@ -259,13 +268,16 @@ def parser():
         return p
 
     def model(p):
-        p.add_argument("--models-dir", type=Path, default=Path("models"))
-        p.add_argument("--decision", default=DECISION, help="the folder of the decision model in --models-dir (default: %(default)s)")
-        p.add_argument("--device", help="cuda:0, cuda:1, or cpu. The default is the first GPU")
+        p.add_argument("--models-dir", type=Path, default=Path("models"), help="model directory relative to the current directory or an absolute path (default: %(default)s)")
+        p.add_argument("--decision", default=DECISION, help="decision model folder in --models-dir (default: %(default)s)")
+        p.add_argument("--device", help="cuda:0, cuda:1, or cpu. The default is the first GPU if available, otherwise CPU")
 
     p = command("models", do_models, "Get the models at their locked revisions, and check each file.")
-    p.add_argument("--models-dir", type=Path, default=Path("models"))
-    p.add_argument("--only", help="names from the lock file, for example decision,heatmap")
+    p.add_argument("--models-dir", type=Path, default=Path("models"), help="model directory relative to the current directory or an absolute path (default: %(default)s)")
+    p.add_argument("--only", help="comma-separated names from --list, for example decision,heatmap")
+    action = p.add_mutually_exclusive_group()
+    action.add_argument("--list", action="store_true", help="show names, sizes and paths for all models without downloading")
+    action.add_argument("--check", action="store_true", help="verify local files offline and fail on missing files or checksum errors")
     p = command("watch", do_watch, "Answer questions about a video or a camera in real time.")
     p.add_argument("video", help="a file, an address such as rtsp://…, or - for video on stdin")
     p.add_argument("--output", choices=("json", "binary", "int"), default="json", help="JSON lines by default. Use binary for one -q or int for one --count")
@@ -278,21 +290,21 @@ def parser():
     pipe.add_argument("--output", required=True, choices=("binary", "int"), help="binary for yes/no (1/0), int for counts (9 means 9+). Unknowns are skipped")
     pipe.add_argument("prompt", metavar="QUESTION", help="ask about a frame or use Did ... before/after ...?")
     for reader in (p, pipe):
-        reader.add_argument("--memory", type=Path, help="the folder for the answers and the pictures. Without it, nothing stays on disk")
+        reader.add_argument("--memory", type=Path, help="save answers and optional pictures to this directory. Omit to skip recording")
         reader.add_argument("--settings", type=Path, help="a file with the memory window and the rates, see settings.example.toml")
         model(reader)
-        reader.add_argument("--low-bit", default="16", help='"fp4" is an experiment: it needs half the GPU memory, and it changes some answers. It needs an RTX 50 GPU and PyTorch 2.13 (default: %(default)s)')
+        reader.add_argument("--low-bit", default="16", choices=LOW_BIT_MODES, help="experimental GPU formats download extra kernels and can change answers (default: %(default)s)")
         reader.add_argument("--mode", default="reduce-overhead", help='the mode of torch.compile. "none" starts faster and runs slower (default: %(default)s)')
     p = command("ask", do_ask, "Search the stored pictures for a thing or an event.")
     p.add_argument("memory", type=Path)
     p.add_argument("question", help="a yes/no question about one picture or Did ... before/after ...? (last 64 pictures)")
     p.add_argument("--find", help='the thing to look for, as a short phrase, for example "a white truck". The search in the index is then better')
     p.add_argument("--last", type=back, help="only this time before now, for example 2h")
-    p.add_argument("--second-url", help="a server with a second model that must confirm each event, for example http://127.0.0.1:8000")
-    p.add_argument("--second-kind", default="media", choices=["chat", "openai", "images", "media"], help="the kind of the server, see vqengine.servers")
+    p.add_argument("--second-url", help="send selected pictures and the question to a confirmation server, e.g. http://127.0.0.1:8000")
+    p.add_argument("--second-kind", default="media", choices=["chat", "openai", "images", "media"], help="confirmation server protocol (default: %(default)s)")
     p.add_argument("--second-model", default="", help="the name of the second model on the server")
     model(p)
-    p = command("history", do_history, "Show the stored answers of vq watch, one JSON line for each event.")
+    p = command("history", do_history, "Show the stored answers of spaniel watch, one JSON line for each event.")
     p.add_argument("memory", type=Path)
     p.add_argument("--last", type=back, help="only this time before now, for example 2h")
     return ap
@@ -317,9 +329,9 @@ def main(argv=None):
         with open(os.devnull, "w") as sink:
             os.dup2(sink.fileno(), sys.stdout.fileno())
     except ModuleNotFoundError as e:
-        raise SystemExit(f'vq: the package {e.name} is not installed. Install the engine with: pip install -e ".[engine]"') from None
+        raise SystemExit(f'spaniel: the package {e.name} is not installed. Run python -m pip install -e ".[engine]"') from None
     except (ValueError, FileNotFoundError) as e:
-        raise SystemExit(f"vq: {e}") from None
+        raise SystemExit(f"spaniel: {e}") from None
 
 
 if __name__ == "__main__":

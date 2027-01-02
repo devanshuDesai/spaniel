@@ -12,6 +12,7 @@
 <p align="center">
   <a href="#try-the-replay"><strong>Try it</strong></a> &nbsp;·&nbsp;
   <a href="#quickstart">Quickstart</a> &nbsp;·&nbsp;
+  <a href="docs/reference.md">CLI reference</a> &nbsp;·&nbsp;
   <a href="https://github.com/devanshuDesai/spaniel/wiki">Docs</a> &nbsp;·&nbsp;
   <a href="#performance">Benchmarks</a>
 </p>
@@ -19,7 +20,7 @@
 **Which happened first?**
 
 ```bash
-vq watch start.mp4 \
+spaniel watch start.mp4 \
   -q "Did the car move before the lights went out?"
 ```
 
@@ -29,7 +30,7 @@ With a clear view of both events, Spaniel reports `yes`, `no` or `null` with the
 
 ```bash
 curl -fsSL "$CAMERA_URL" |
-  vq --output=int \
+  spaniel --output=int \
     "How many people are in line?" |
   while read -r n; do
     if [ "$n" -gt 3 ]; then
@@ -42,13 +43,24 @@ After [setup](#quickstart), set `CAMERA_URL` to a streamable video URL. Spaniel 
 
 [![One warehouse feed. The question changes from counting two workers to checking their orange vests to watching both cross the tape. The last answer changes from no to yes.](docs/media/watch.webp)](#try-the-replay)
 
+### What can I ask?
+
+| Question | Use | Stable answer |
+| --- | --- | --- |
+| Is the gate closed? | `-q` | yes / no |
+| Did the gate close after the truck left? | `-q` | yes / no, with timing evidence in JSON |
+| How many trucks are waiting? | `--count` | 0–9, where 9 means nine or more |
+| Which lane is blocked? | `--choice "Which lane is blocked? left, right, both, neither"` | One of your labels |
+
 ### Choose your output
 
-- **Count** · `vq --output=int "How many workers are visible?"` emits a digit from 0 to 9. The last means nine or more.
-- **Switch** · `vq --output=binary "Is a cat on the counter?"` emits 1 for yes, 0 for no.
-- **JSON Lines** · `vq watch - --questions-file examples/questions.txt` includes the time, question, answer and score for each change.
+- **JSON Lines** · `spaniel watch - --questions-file examples/questions.txt` reports changes with a timestamp, question, answer and frame score when available. Unknown answers are `null`.
+- **Binary** · `spaniel --output=binary "Is a cat on the counter?"` prints `1` for yes and `0` for no.
+- **Integer** · `spaniel --output=int "How many workers are visible?"` prints one digit per change.
 
-All three read video on stdin and write answers on stdout. Numeric modes skip unknowns. Diagnostics go to stderr. [Pipelines for home cameras, race starts and shell scripts →](docs/pipes.md)
+All three examples take video on stdin. Numeric modes skip unknowns. Diagnostics go to stderr.
+
+[All commands and settings](docs/reference.md) · [YouTube, RTSP and webcams](docs/pipes.md#connect-a-livestream) · [Automate alerts](docs/pipes.md#send-one-alert-per-crossing)
 
 ### Why Spaniel?
 
@@ -74,24 +86,29 @@ The animations and seven replay presets use [real recordings](docs/licenses.md#d
 
 ## Quickstart
 
-**Alpha** · Linux · NVIDIA GPU · Python 3.11+ · FFmpeg · 10.2 GB of model downloads
+**Starting from an empty machine?** [Install from scratch](docs/install.md) covers system packages, drivers, an optional CPU test and a smaller model download. No existing models or API key needed.
 
-The project benchmarks use an RTX 5090. A 16 GB card is still unverified. [Try the CPU examples](examples/README.md#cpu-baseline) if you’re evaluating the workflow first.
+For your own questions, start with Linux, an NVIDIA GPU and driver, Python 3.11+ with `venv`, Git and FFmpeg. The default weights alone use 10.19 GB on disk. The project benchmarks use an RTX 5090. A 16 GB card is still unverified.
 
 ```bash
-git clone https://github.com/devanshuDesai/spaniel && cd spaniel
+git clone https://github.com/devanshuDesai/spaniel.git
+cd spaniel
 python3 -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade pip
 python -m pip install -e ".[engine]"
-vq models
+spaniel models --list
+spaniel models
 ```
+
+`spaniel models` fetches all four required models into `./models` and verifies the files. Run `spaniel models --check` to check them offline. In a new shell, return to the checkout and activate the environment again.
 
 ### 1. Watch a recording
 
 Run the model on the included 13-second warehouse clip. `--mode none` skips startup compilation for a short test. The [pipeline guide](docs/pipes.md#try-it-without-a-gpu) has a CPU-only version.
 
 ```bash
-vq watch docs/media/warehouse.mp4 --mode none \
+spaniel watch docs/media/warehouse.mp4 --mode none \
   --count "How many workers are visible?" \
   --memory ~/spaniel-warehouse | tee warehouse.jsonl
 ```
@@ -109,8 +126,8 @@ Select **Warehouse → Load run** in the viewer to compare `warehouse.jsonl` wit
 You counted workers. Were any wearing orange? `history` reads the counts you recorded. `ask` searches saved pictures for the new question.
 
 ```bash
-vq history ~/spaniel-warehouse
-vq ask ~/spaniel-warehouse "Is anyone wearing an orange vest?" --find "an orange safety vest"
+spaniel history ~/spaniel-warehouse
+spaniel ask ~/spaniel-warehouse "Is anyone wearing an orange vest?" --find "an orange safety vest"
 ```
 
 `--memory` saves unencrypted pictures and answers locally. Leave it off for live answers alone. Search samples the pictures and can miss events. [Retention and privacy](docs/guide.md#choose-what-to-keep)
@@ -120,7 +137,7 @@ vq ask ~/spaniel-warehouse "Is anyone wearing an orange vest?" --find "an orange
 Replace the RTSP address with your own camera. Open [examples/questions.txt](examples/questions.txt) in an editor while this runs.
 
 ```bash
-vq watch rtsp://camera/stream --questions-file examples/questions.txt
+spaniel watch rtsp://camera/stream --questions-file examples/questions.txt
 ```
 
 For a camera watching a sourdough starter, replace the file contents with the first line below. Add the next two and save while the camera runs.
@@ -149,6 +166,6 @@ These measurements exclude the experimental before/after comparisons.
 
 ## Explore the project
 
-[Pipelines](docs/pipes.md) · [CLI guide](docs/guide.md) · [Camera recipes](examples/README.md) · [Architecture](docs/architecture.md) · [Span-03 comparison](docs/comparison.md) · [Contributing](CONTRIBUTING.md)
+[Installation](docs/install.md) · [CLI reference](docs/reference.md) · [Pipelines](docs/pipes.md) · [CLI guide](docs/guide.md) · [Camera recipes](examples/README.md) · [Architecture](docs/architecture.md) · [Span-03 comparison](docs/comparison.md) · [Contributing](CONTRIBUTING.md)
 
 [Apache 2.0](LICENSE) covers the code. [Models, recordings and fonts](docs/licenses.md) have their own terms. Spaniel is independent of Respan.

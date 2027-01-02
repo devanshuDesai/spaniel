@@ -62,14 +62,14 @@ The detectors count separated yellow helmets as workers, look for orange vest pi
 For the count and two presence presets, run one command at a time.
 
 ```bash
-vq watch docs/media/warehouse.mp4 --mode none --count "How many workers are visible?" > warehouse.jsonl
-vq watch docs/media/parking.mp4 --mode none -q "Is a red car in view?" > parking.jsonl
-vq watch docs/media/conveyor.mp4 --mode none -q "Is there a pineapple on the belt?" > conveyor.jsonl
+spaniel watch docs/media/warehouse.mp4 --mode none --count "How many workers are visible?" > warehouse.jsonl
+spaniel watch docs/media/parking.mp4 --mode none -q "Is a red car in view?" > parking.jsonl
+spaniel watch docs/media/conveyor.mp4 --mode none -q "Is there a pineapple on the belt?" > conveyor.jsonl
 ```
 
 In the viewer, select the matching camera and exact question, then **Load run**. Pick the corresponding JSONL file. Each question must match exactly. The page uses the changes in that file and hides the CPU regions. **Reset** restores the original replay.
 
-`vq watch` writes wall times. The viewer estimates that the first change occurred at 0.4 s, the earliest third consecutive vote at 5 FPS. Adjust the first-answer offset if needed. This alignment is approximate, especially with dropped frames. The file stays in your browser.
+`spaniel watch` writes wall times. The viewer estimates that the first change occurred at 0.4 s, the earliest third consecutive vote at 5 FPS. Adjust the first-answer offset if needed. This alignment is approximate, especially with dropped frames. The file stays in your browser.
 
 ## Home camera
 
@@ -77,7 +77,7 @@ To receive one alert per visit, run this on the home GPU server. Change the RTSP
 
 ```bash
 set -o pipefail
-vq watch rtsp://camera/stream --memory ~/spaniel-home \
+spaniel watch rtsp://camera/stream --memory ~/spaniel-home \
   -q "Is a cat on the kitchen counter?" | python3 examples/alerts.py kitchen \
   --ntfy https://ntfy.home.example/kitchen
 ```
@@ -101,7 +101,7 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory examples
 ### Ask about first movement
 
 ```bash
-vq watch onboard.mp4 --mode none -q "Did the car move before the lights went out?"
+spaniel watch onboard.mp4 --mode none -q "Did the car move before the lights went out?"
 ```
 
 Use your own steady recording with a clear view of the lights, the car and a little footage before either changes. Compare the two [time ranges](../docs/guide.md#ask-which-happened-first) against your manual marks. Overlapping ranges give `null`. At 5 FPS each comparison spans about 600 ms, so close starts are hard to resolve.
@@ -111,7 +111,7 @@ Use your own steady recording with a clear view of the lights, the car and a lit
 Use a recording you’re authorized to process. The player above is for manual review. Spaniel never reads the YouTube stream. The [two prompts](onboard.txt) need a clear view of the red lights and the front tire of the car ahead on the left relative to its grid line.
 
 ```bash
-vq watch onboard.mp4 --mode none --questions-file examples/onboard.txt | python3 examples/alerts.py onboard
+spaniel watch onboard.mp4 --mode none --questions-file examples/onboard.txt | python3 examples/alerts.py onboard
 ```
 
 For a different angle, change the question and the matching `ONBOARD` text in [alerts.py](alerts.py) together. This rule detects a **line crossing**, which may happen well after first movement. Even three consecutive votes at 5 FPS span 400 ms. A missing flag cannot establish a clean start.
@@ -121,7 +121,7 @@ For a different angle, change the question and the matching `ONBOARD` text in [a
 With a fixed shot you’re authorized to process, this listener can flag a moment for a paper trading simulation. The camera must show the lights and the wheel together, with the car moving to the right.
 
 ```bash
-vq watch start.mp4 --mode none \
+spaniel watch start.mp4 --mode none \
   -q "Are the red start lights on?" \
   -q "Is the front wheel to the right of the white line?" \
   | python3 examples/alerts.py grid > review.jsonl

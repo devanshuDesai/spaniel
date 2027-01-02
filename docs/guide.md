@@ -1,17 +1,17 @@
 # CLI guide
 
-[Install](../README.md#quickstart) · [Unix pipelines](pipes.md) · [Try a demo](../examples/README.md) · [Settings](../settings.example.toml) · [Architecture](architecture.md)
+[Install](install.md) · [Every flag and output](reference.md) · [Unix pipelines](pipes.md) · [Try a demo](../examples/README.md) · [Settings](../settings.example.toml) · [Architecture](architecture.md)
 
 Start with a recording you can replay. Find one moment that should trigger your rule and another that looks similar but shouldn’t. Compare the answers before leaving a camera running.
 
 ## Video on stdin
 
-Use `vq --output=binary "Is the door open?"` or `vq --output=int "How many people are waiting?"` with video bytes on standard input. For multiple questions use `vq watch -` and the usual flags. The same numeric formats work on a file or RTSP URL with `vq watch VIDEO --output=int --count "How many workers?"`. [Examples, output rules and video formats](pipes.md)
+Use `spaniel --output=binary "Is the door open?"` or `spaniel --output=int "How many people are waiting?"` with video bytes on standard input. For multiple questions use `spaniel watch -` and the usual flags. The same numeric formats work on a file or RTSP URL with `spaniel watch VIDEO --output=int --count "How many workers?"`. [Examples, output rules and video formats](pipes.md)
 
 ## Choose an answer type
 
 ```bash
-vq watch docs/media/warehouse.mp4 --mode none \
+spaniel watch docs/media/warehouse.mp4 --mode none \
   -q "Is anyone wearing an orange vest?" \
   --count "How many workers are visible?" \
   --choice "What color are the hard hats? yellow, white, no hats, cannot tell"
@@ -36,8 +36,8 @@ These are ideas to test. Check dark scenes, reflections, obstructions and close 
 ## Ask which happened first
 
 ```bash
-vq watch start.mp4 --mode none -q "Did the car move before the lights went out?"
-vq watch dock.mp4 --mode none -q "Did the gate close after the truck left?"
+spaniel watch start.mp4 --mode none -q "Did the car move before the lights went out?"
+spaniel watch dock.mp4 --mode none -q "Did the gate close after the truck left?"
 ```
 
 Use **Did … before …?** or **Did … after …?** with two visible changes. You can also ask “Before the lights went out, did the car move?” Name the subject on each side. If several cars are visible, try “Did the car on the left move before the red lights went out?” The same wording works with `yes` in a live question file and [binary output](pipes.md#combine-two-signals).
@@ -59,7 +59,7 @@ One question gives one verdict. To evaluate another start, use a fresh clip or r
 Start with the supplied one-line file and a camera address you control.
 
 ```bash
-vq watch rtsp://camera/stream --questions-file examples/questions.txt
+spaniel watch rtsp://camera/stream --questions-file examples/questions.txt
 ```
 
 Edit the text file while the camera runs. The first word on each line selects the answer format. Everything after it is the prompt, including the comma-separated options for a choice. For example, a bakery camera might start with a count and switch to a readiness check.
@@ -84,13 +84,13 @@ For a replay without a GPU, open [the preset viewer](../examples/README.md#repla
 {"time":"2026-12-29T02:13:07.800+00:00","question":"Is anyone wearing an orange vest?","answer":"yes","p":0.94}
 ```
 
-This is a sample `vq watch` line. Standard output carries JSON, one change per line. Diagnostics and final drop counts go to standard error. Use `python3 -u` or flush your output if your own listener buffers it.
+This is a sample `spaniel watch` line. Standard output carries JSON, one change per line. Diagnostics and final drop counts go to standard error. Use `python3 -u` or flush your output if your own listener buffers it.
 
 - **time** follows the host clock at playback or capture. It can differ from the moment an event first became visible.
 - **answer** is stable. Yes/no changes require three votes. At 5 FPS the first and third consecutive frames are 400 ms apart. A one-second hold after a change can add delay. Counts use the lower median of recent valid readings. Choices need a majority.
 - **p** describes the raw frame decision. The default yes/no path divides the larger yes or no weight by their sum, ignoring “cannot tell”. For weights 0.009, 0.001 and 0.99 this gives 0.90. It can disagree with the stable answer. Avoid using it as a calibrated probability.
 
-The default JSON format records unknowns as `null`. Numeric output skips them. `vq watch` emits changes only. Keep the last answer for each question. Reset your state after a stream restart. The [example listener](../examples/alerts.py) shows how.
+The default JSON format records unknowns as `null`. Numeric output skips them. `spaniel watch` emits changes only. Keep the last answer for each question. Reset your state after a stream restart. The [example listener](../examples/alerts.py) shows how.
 
 ## Choose what to keep
 
@@ -100,7 +100,7 @@ For a short trial, create a new memory with a 24-hour window and a 10 GB picture
 
 ```bash
 printf 'memory_window = "24h"\npicture_disk_limit_gb = 10\n' > trial.toml
-vq watch docs/media/warehouse.mp4 --settings trial.toml --memory ~/spaniel-trial \
+spaniel watch docs/media/warehouse.mp4 --settings trial.toml --memory ~/spaniel-trial \
   -q "Is there a worker in view?" --mode none
 ```
 
@@ -108,27 +108,27 @@ The default retention window is unlimited. Older pictures thin out after 60 days
 
 | Command | What it reads |
 | --- | --- |
-| `vq history ~/spaniel-trial --last 1h` | Existing intervals, including the start and end of each stable answer |
-| `vq ask ~/spaniel-trial "Is there an orange vest?" --find "an orange vest"` | An index of stored images, followed by visual checks of up to 64 pictures |
+| `spaniel history ~/spaniel-trial --last 1h` | Existing intervals, including the start and end of each stable answer |
+| `spaniel ask ~/spaniel-trial "Is there an orange vest?" --find "an orange vest"` | An index of stored images, followed by visual checks of up to 64 pictures |
 
 A single-picture search with `ask` can return `yes`, `not found` or `unknown`. A search can miss events, split a long stay or confuse two similar objects. A positive result can include false matches. To check a long history, use a tighter `--last` window. Use a noun phrase with `--find` and a present-tense question about a single picture.
 
 ### Check the order in memory
 
 ```bash
-vq ask ~/dock "Did the gate close after the truck left?" --last 2m
+spaniel ask ~/dock "Did the gate close after the truck left?" --last 2m
 ```
 
-Spaniel reads the newest 64 pictures in the requested window in chronological order. `range_truncated` tells you if older pictures were excluded. Missing pictures or gaps over five seconds reset the comparison. The result is `yes`, `no` or `unknown` with the same evidence fields as live output. The default two seconds between stored pictures makes short events easy to miss. Run `vq watch` directly on the original recording for close calls. Options `--find` and `--second-url` apply only to single-picture searches.
+Spaniel reads the newest 64 pictures in the requested window in chronological order. `range_truncated` tells you if older pictures were excluded. Missing pictures or gaps over five seconds reset the comparison. The result is `yes`, `no` or `unknown` with the same evidence fields as live output. The default two seconds between stored pictures makes short events easy to miss. Run `spaniel watch` directly on the original recording for close calls. Options `--find` and `--second-url` apply only to single-picture searches.
 
 ## Troubleshooting
 
 | Symptom | First check |
 | --- | --- |
-| Models missing | Run `vq models` from the project directory. Use the same `--models-dir` for later commands. |
+| Models missing | Run `spaniel models` from the project directory. Use the same `--models-dir` for later commands. |
 | Long wait before playback | Default startup compiles the models. Use `--mode none` for a short experiment. |
 | Dropped frames | Check the summary on stderr. Close other GPU jobs and use the default compiled mode and 5 FPS. |
-| Memory error while asking | Stop the watcher first or add `--device cpu` to `vq ask`. Concurrent GPU search needs about 9 GB extra. CPU search is much slower. |
+| Memory error while asking | Stop the watcher first or add `--device cpu` to `spaniel ask`. Concurrent GPU search needs about 9 GB extra. CPU search is much slower. |
 | No alerts | Run without the pipe. Check the exact question text and whether the answer changed. Check the listener’s expected question in `examples/alerts.py`. |
 | Lost camera | The command exits on disconnection. Restart it and check the last event times. No automatic reconnect yet. |
 | Search misses a short event | Check the picture rate and try a closer crop. A higher rate only helps future recordings. |

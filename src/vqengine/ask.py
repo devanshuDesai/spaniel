@@ -1,6 +1,6 @@
-"""Late questions about a picture memory on disk (the command `vq ask`).
+"""Late questions about a picture memory on disk (the command `spaniel ask`).
 
-The process reads the store and changes nothing in it, so `vq watch` can write at the same time. It loads its own copy of the two models.
+The process reads the store and changes nothing in it, so `spaniel watch` can write at the same time. It loads its own copy of the two models.
 `vqengine.late_questions` answers the same questions in the gaps of a live run.
 """
 import sqlite3
@@ -18,6 +18,7 @@ from vqengine.encoder import Encoder
 from vqengine.fixed_pass import FixedFramePass
 from vqengine.images import stored_picture
 from vqengine.library import FramePass
+from vqengine.lock import require_weights
 from vqengine.memory import PICTURES
 from vqengine.questions import order_rows, order_votes, readout, tokens, yes_no
 from vqengine.servers import small
@@ -37,6 +38,7 @@ class Asker:
 
     def __init__(self, folder, stream, models_dir, decision, device="cpu", dtype=torch.bfloat16):
         self.folder, self.stream = Path(folder), stream
+        require_weights(models_dir, decision or "", ("heatmap",))
         self.index = Index(folder, stream, fit_on(device))
         self.encoder = Encoder(Path(models_dir) / "tipsv2-b14", "cpu")
         if decision is None:             # the caller gives a function for the check, for example from `served`

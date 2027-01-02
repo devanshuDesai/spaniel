@@ -4,7 +4,7 @@ These scripts measure the speed of the engine, and they compare its compiled pro
 
 ## Measure your GPU
 
-You need the packages (`pip install -e ".[engine,dev]"`), the models (`vq models`), and an `ffmpeg` with the decoder `h264_cuvid` and the encoder `libx264`. Make the test video first. It downloads five videos and needs about 2 GB of disk.
+You need the packages (`pip install -e ".[engine,dev]"`), the models (`spaniel models`), and an `ffmpeg` with the decoder `h264_cuvid` and the encoder `libx264`. Make the test video first. It downloads five videos and needs about 2 GB of disk.
 
 ```bash
 bash benchmarks/get_test_video.sh

@@ -102,7 +102,7 @@ output{font-size:clamp(48px,5.9vw,94px)}
 <p class="intro">Switch questions while the clip plays, or pause to compare answers on the same frame.</p>
 <div class="tabs" role="group" aria-label="Recording">
 <button aria-pressed="true">Warehouse</button><button aria-pressed="false">Parking lot</button><button aria-pressed="false">Conveyor</button>
-<button class="import" title="Import vq watch JSON lines">Load<span class="extra"> run</span> ↑</button>
+<button class="import" title="Import spaniel watch JSON lines">Load<span class="extra"> run</span> ↑</button>
 <input type="file" id="file" accept=".json,.jsonl,.txt" hidden>
 </div>
 <div id="message" role="alert"></div>
@@ -145,8 +145,10 @@ output{font-size:clamp(48px,5.9vw,94px)}
 cd spaniel
 python3 -m venv .venv
 source .venv/bin/activate
+python -m pip install --upgrade pip
 python -m pip install -e ".[engine]"
-vq models</code></pre></details>
+spaniel models --list
+spaniel models</code></pre></details>
 <details><summary>How to read the timeline</summary>
 <p class="note">One bar represents 200 ms. Parking time and conveyor passes are calculated from the stable answers up to the playhead. Higher bars show larger counts, a positive answer or a different choice. Brackets show the color regions before stabilization. The answer can lag behind them because Spaniel waits for several votes. Click a change to pause on that frame.</p>
 <p class="note">The CPU examples are tuned to these cameras. Their brackets are hidden when you import a model log. Your log stays in this browser. Switching questions or feeds clears the import. Load one question at a time.</p>
@@ -229,7 +231,7 @@ function draw(){
   $('#editnote').textContent=draft?'Command ready. The browser only plays back results.':'';
   const line=({'-q':'yes','--count':'count','--choice':'choice'})[flag]+' '+question+(choices.length?' '+choices.join(', '):'');
   const quoted="'"+line.replaceAll("'","'\\''")+"'";
-  $('code').textContent="questions=$(mktemp)\nprintf '%s\\n' "+quoted+' > "$questions"\necho "Edit $questions while watching"\nvq watch docs/media/'+name+'.mp4 --mode none --questions-file "$questions" > '+name+'.jsonl';
+  $('code').textContent="questions=$(mktemp)\nprintf '%s\\n' "+quoted+' > "$questions"\necho "Edit $questions while watching"\nspaniel watch docs/media/'+name+'.mp4 --mode none --questions-file "$questions" > '+name+'.jsonl';
   $('#plot').replaceChildren();$('#events').replaceChildren();
   $('#copy').textContent='Copy';let prev=null;
   bars=series.map(({answer},i)=>{

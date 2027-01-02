@@ -7,7 +7,7 @@ Changes include trimming, muting, re-encoding, resampling, cropping and adding g
 Inter (subset), Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter), SIL OFL 1.1.
 License texts are included in docs/media.
 
-No model weights are included. `vq models` downloads the models from their own repositories.
+No model weights are included. `spaniel models` downloads the models from their own repositories.
 src/vqengine/models.lock.json has the revision and the license of each of these models. docs/licenses.md explains the licenses.
 
 src/vqengine/low_bit_ranges has numbers that were measured on videos of the MEVA data set by Kitware Inc. and IARPA

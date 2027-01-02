@@ -1,4 +1,4 @@
-"""The commands `vq watch`, `vq history`, and `vq models` without a model, and the direction of the imports."""
+"""The commands `spaniel watch`, `spaniel history`, and `spaniel models` without a model, and the direction of the imports."""
 import ast
 import json
 import sqlite3
@@ -263,7 +263,7 @@ def test_a_second_watch_in_the_same_folder_stops_and_a_later_one_does_not(played
     from vqengine.memory import alone
     run, memory = played
     lock = alone(memory)
-    with pytest.raises(ValueError, match="another vq watch"):
+    with pytest.raises(ValueError, match="another spaniel watch"):
         run(print)
     lock.close()
     assert run(lambda c: None, frames=2).done == 2
@@ -289,7 +289,7 @@ def test_a_stop_of_all_processes_does_not_lose_the_last_pictures(tmp_path, name)
 def test_a_wrong_path_and_an_empty_memory_give_a_message(tmp_path):
     from vqengine.cli import main
     for command in (["ask", str(tmp_path), "Is there a dog?"], ["history", str(tmp_path)]):
-        with pytest.raises(SystemExit, match="vq watch VIDEO"):
+        with pytest.raises(SystemExit, match="spaniel watch VIDEO"):
             main(command)
 
 
@@ -416,7 +416,7 @@ def test_a_normal_stop_ends_a_watch_that_a_script_started_in_the_background(tmp_
 
 
 def test_a_watch_stops_when_nobody_reads_its_output(tmp_path):
-    """For example, `vq watch … | less`: the pipe is full, and the next line waits."""
+    """For example, `spaniel watch … | less`: the pipe is full, and the next line waits."""
     pytest.importorskip("torch")
     pytest.importorskip("transformers")
     import os
