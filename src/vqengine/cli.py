@@ -43,9 +43,71 @@ def parse_choice(text):
     return question.strip() + "?", options
 
 
+def file_rows(text):
+    """One question per line, with the same choices as --choice."""
+    from vqengine.questions import choice, count_digits, yes_no
+    result = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        kind, _, question = line.strip().partition(" ")
+        question = question.strip()
+        if not question or kind not in ("yes", "count", "choice"):
+            raise ValueError('start each line with "yes ", "count " or "choice " followed by the question')
+        if kind == "choice":
+            try:
+                question, options = parse_choice(question)
+            except argparse.ArgumentTypeError as exc:
+                raise ValueError(str(exc)) from exc
+            if question == "?" or " Options: " in question:
+                raise ValueError("give a question before the choice list")
+            if len(set(options)) != len(options) or any("; " in o for o in options):
+                raise ValueError("use distinct options without semicolons")
+            row = choice(question, options)
+        else:
+            row = (count_digits if kind == "count" else yes_no)(question)
+        if question in result:
+            raise ValueError("use different question texts")
+        result[question] = row
+    if not result:
+        raise ValueError("the question file is empty")
+    return result
+
+
+class QuestionFile:
+    """Read small local files between frames. Report each rejected edit only once."""
+
+    def __init__(self, path):
+        self.path = path
+        self.text = path.read_text(encoding="utf-8")
+        self.initial = file_rows(self.text)
+        self.error = None
+
+    def poll(self, current, register):
+        try:
+            text = self.path.read_text(encoding="utf-8")
+            if text == self.text:
+                return
+            self.text = text
+            self.error = None
+            updated = file_rows(text)
+            if updated != current:
+                register(updated)
+                print(f"vq: loaded {len(updated)} questions", file=sys.stderr)
+                return updated
+        except (OSError, ValueError) as exc:
+            if str(exc) != self.error:
+                print(f"vq: keeping previous questions ({exc})", file=sys.stderr)
+            self.error = str(exc)
+
+
 def rows(a):
     from vqengine.questions import choice, count_digits, yes_no
     found = {q: yes_no(q) for q in a.question} | {q: count_digits(q) for q in a.count} | {q: choice(q, o) for q, o in a.choice}
+    if a.questions_file:
+        if found:
+            raise ValueError("use --questions-file on its own, without -q, --count or --choice")
+        return QuestionFile(a.questions_file)
     if not found:
         raise SystemExit("vq watch: give one question or more, with -q, --count, or --choice")
     return found
@@ -91,8 +153,12 @@ def do_watch(a):
     if signal.getsignal(signal.SIGINT) is not signal.SIG_IGN:      # a shell script that uses `&` tells the command to ignore Ctrl-C
         signal.signal(signal.SIGINT, end)
     questions, (folder, device, decision), n = rows(a), models_and_device(a), Counts()
+    extra = {}
+    if isinstance(questions, QuestionFile):
+        extra["edits"] = questions
+        questions = questions.initial
     try:
-        watch(a.video, questions, Setup(folder, device, decision, a.low_bit, a.mode if device.type == "cuda" else "none"), settings, a.memory, line, counts=n, stop=stop)
+        watch(a.video, questions, Setup(folder, device, decision, a.low_bit, a.mode if device.type == "cuda" else "none"), settings, a.memory, line, counts=n, stop=stop, **extra)
     except SourceFailed as e:                                 # no address in a message: it can have the password of the camera
         raise SystemExit(f"vq: {e}") from None
     finally:
@@ -156,6 +222,7 @@ def parser():
     p.add_argument("-q", "--question", action="append", default=[], help="a question with the answer yes or no. Repeat it for more questions")
     p.add_argument("--count", action="append", default=[], metavar="QUESTION", help="a question with a number from 0 to 9 as its answer. 9 means 9 or more")
     p.add_argument("--choice", action="append", default=[], type=parse_choice, metavar='"QUESTION? A, B, …"', help="a question with a list of options")
+    p.add_argument("--questions-file", type=Path, help="reload on edit. One line per question starting with yes, count or choice")
     p.add_argument("--memory", type=Path, help="the folder for the answers and the pictures. Without it, nothing stays on disk")
     p.add_argument("--settings", type=Path, help="a file with the memory window and the rates, see settings.example.toml")
     model(p)

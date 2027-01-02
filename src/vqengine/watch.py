@@ -87,6 +87,19 @@ class Answers:
             out.append(Change(tr.t, q, None if tr.new is None else label(self.questions[q], tr.new), None if best is None else round(float(best), 3)))
         return out
 
+    def revise(self, questions, t, period_ms):
+        """Keep votes and intervals for unchanged rows. Clear retired signals for downstream readers."""
+        fresh = Answers(questions, period_ms, self.store)
+        retired = []
+        for q, row in self.questions.items():
+            if questions.get(q) == row:
+                fresh.states[q], fresh.trackers[q] = self.states[q], self.trackers[q]
+            else:
+                self._write(self.trackers[q].close(t, "config_changed" if q in questions else "retired"), t)
+                if self.states[q].stable is not None:
+                    retired.append(Change(t, q, None, None))
+        return fresh, retired
+
     def end(self, t):
         for tracker in self.trackers.values():
             self._write(tracker.close(t, "run_ended"), t)
@@ -104,7 +117,7 @@ def fit(tok, questions):
         raise ValueError(f"{len(size)} questions with {sum(size)} tokens. The limits are {MAX_ROWS} questions and {MAX_TOKENS} tokens together")
 
 
-def watch(video, questions, setup: Setup, settings: Settings = Settings(), memory=None, out=print, frames=None, counts=None, stop=None):
+def watch(video, questions, setup: Setup, settings: Settings = Settings(), memory=None, out=print, frames=None, counts=None, stop=None, edits=None):
     """Run until the video ends, or for `frames` frames. `memory`: the folder for the answers and the pictures, or None.
 
     `stop`: a `Stop` that is the handler of the signals. Returns `counts`, which also has its values if an error ends the run. A decoder that
@@ -112,8 +125,12 @@ def watch(video, questions, setup: Setup, settings: Settings = Settings(), memor
     counts, stop = counts or Counts(), stop or Stop()
     lock = None if memory is None else alone(memory)
     e = Engine(setup, shapes=(1,), parts=("frame", "localization"), fps=settings.frame_rate)
-    fit(e.fp.tok, questions)
-    e.register(list(questions.values()))
+
+    def register(rows):
+        fit(e.fp.tok, rows)
+        e.register(list(rows.values()))
+
+    register(questions)
     blank = torch.zeros(*SIZE, 3, dtype=torch.uint8)
     for k in range(8):                                        # compile and record before the source starts
         e.frame(k, blank)
@@ -144,6 +161,12 @@ def watch(video, questions, setup: Setup, settings: Settings = Settings(), memor
                 continue
             _, first, i, _ = got
             last = max(last + 1, event_time(first))           # also after a step back of the clock
+            if edits:
+                updated = edits.poll(answers.questions, register)
+                if updated:
+                    answers, retired = answers.revise(updated, last, 1000 / settings.frame_rate)
+                    for change in retired:
+                        out(change)
             result = e.frame(counts.done, source.memory[i])
             changes = answers.frame(last, result["p"], result["empty"])
             if pictures:

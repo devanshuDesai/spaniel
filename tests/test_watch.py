@@ -485,3 +485,58 @@ def test_the_messages_of_ffmpeg_do_not_have_the_password(capfd):
             break
         time.sleep(0.05)
     assert "refused" in text and "the camera" in text and "secret" not in text and "me:" not in text
+
+
+def test_save_edits_changes_only_valid_questions(tmp_path, capsys):
+    from vqengine.cli import parser, rows
+    from vqengine.questions import choice, count_digits, yes_no
+    file = tmp_path / "questions"
+    file.write_text("count How many workers?\n")
+    args = parser().parse_args(["watch", "camera", "--questions-file", str(file)])
+    edits = rows(args)
+    current = edits.initial
+    assert current == {"How many workers?": count_digits("How many workers?")}
+    loaded = []
+    assert edits.poll(current, loaded.append) is None
+    for content in ("", "yes", "bad text", "choice Color? orange", "yes A?\ncount A?", "choice Color? red, red"):
+        file.write_text(content)
+        assert edits.poll(current, loaded.append) is None
+        assert edits.poll(current, loaded.append) is None
+        assert capsys.readouterr().err.count("keeping previous") == 1
+    file.unlink()
+    assert edits.poll(current, loaded.append) is None
+    assert not loaded
+    file.write_text("yes On the right?\nchoice Vests? orange, yellow, cannot tell\n")
+    expect = {"On the right?": yes_no("On the right?"), "Vests?": choice("Vests?", ["orange", "yellow", "cannot tell"])}
+    assert edits.poll(current, loaded.append) == expect
+    assert loaded == [expect]
+    file.write_text("count Too long?")
+    def reject(_):
+        raise ValueError("row length")
+    assert edits.poll(expect, reject) is None
+    assert "row length" in capsys.readouterr().err
+    file.write_text("count How many workers?")
+    assert edits.poll(expect, loaded.append) == current
+    args.count.append("How many?")
+    with pytest.raises(ValueError, match="on its own"):
+        rows(args)
+
+
+def test_changes_on_one_continuous_source(played, tmp_path):
+    from vqengine.cli import QuestionFile
+    run, memory = played
+    file = tmp_path / "questions.txt"
+    file.write_text("yes Is it red?")
+    events = []
+
+    def out(change):
+        events.append((change.question, change.answer))
+        if len(events) == 1:
+            file.write_text("yes Is it bright red?")
+
+    run(out, edits=QuestionFile(file))
+    assert events[:2] == [("Is it red?", "no"), ("Is it red?", None)]
+    assert events[-1] == ("Is it bright red?", "yes")
+    stored = IntervalStore.read(memory / "answers.sqlite", "camera")
+    assert stored[0].end_cause == "retired"
+    assert all(r.t_off is not None for r in stored)
